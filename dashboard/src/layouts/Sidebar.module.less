@@ -347,23 +347,13 @@
   box-sizing: border-box;
 }
 
-/* logo_mark.svg's circle sits left of the view box. Nudge it onto the
+/* logo_mark.png's circle sits left of the view box. Nudge it onto the
    traffic-light center line; the expanded wordmark stays put. */
 .brandMarkCollapsed {
   transform: translateX(2px);
 }
 
-/* Version badges shrink before the wordmark does. */
-.brandMeta {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-  flex: 1 1 auto;
-}
-
-/* Logo, version, then the fold control against the rail's right edge. */
+/* Logo, then the fold control against the rail's right edge. */
 .brandRow {
   position: relative;
   display: flex;
@@ -377,6 +367,65 @@
 .brandRowCollapsed {
   justify-content: center;
   padding: 10px 0 12px;
+}
+
+/* Collapsed brand: the mark doubles as the expand control, so the one element
+   that is always visible also reveals how to reopen the rail. Hover/focus
+   swaps the mark for the panel-left-open glyph inside a 32px tile. The -3px
+   margins keep the row's previous 26px-mark rhythm while the tile stays
+   centered on it. */
+.brandExpand {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  margin: -3px 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--fn-radius-md);
+  background: transparent;
+  cursor: pointer;
+  transition: background var(--fn-transition-fast);
+
+  img {
+    transition: opacity 0.14s ease;
+  }
+
+  svg {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    color: var(--fn-text-secondary);
+    opacity: 0;
+    transform: scale(0.84);
+    pointer-events: none;
+    transition:
+      opacity 0.14s ease,
+      transform 0.14s ease;
+  }
+
+  &:hover {
+    background: var(--fn-sidebar-item-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 1px;
+  }
+
+  &:hover,
+  &:focus-visible {
+    img {
+      opacity: 0;
+    }
+
+    svg {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
 }
 
 .navFold {

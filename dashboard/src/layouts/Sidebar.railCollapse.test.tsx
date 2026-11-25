@@ -20,9 +20,6 @@ vi.mock("../components/AvatarDropdown", () => ({
 vi.mock("../components/AppVersionBadge", () => ({
   default: () => null,
 }));
-vi.mock("../components/CurrentVersionBadge", () => ({
-  default: () => null,
-}));
 vi.mock("../hooks/useUpdateStatus", () => ({
   useUpdateStatus: () => ({ hasUpdate: false }),
 }));
@@ -33,6 +30,7 @@ vi.mock("../hooks/useServerCapabilities", () => ({
 function renderSidebar(opts: {
   collapsed: boolean;
   onToggle?: () => void;
+  onNavFold?: () => void;
   isMobile?: boolean;
 }) {
   return render(
@@ -42,6 +40,7 @@ function renderSidebar(opts: {
           selectedKey="chat"
           collapsed={opts.collapsed}
           onToggle={opts.onToggle ?? (() => undefined)}
+          onNavFold={opts.onNavFold}
           isMobile={opts.isMobile ?? false}
         />
       </MemoryRouter>
@@ -50,8 +49,8 @@ function renderSidebar(opts: {
 }
 
 /**
- * Desktop fold control sits in the brand row, to the right of the version
- * and against the rail's right edge.
+ * Desktop fold control sits at the end of the brand row, against the rail's
+ * right edge.
  */
 describe("nav rail fold control", () => {
   beforeEach(() => {
@@ -85,11 +84,21 @@ describe("nav rail fold control", () => {
     expect(onNavFold).toHaveBeenCalledTimes(1);
   });
 
-  it("does not cover the mark when the rail is collapsed", () => {
-    renderSidebar({ collapsed: true });
-    expect(
-      screen.queryByRole("button", { name: /收起导航栏|展开导航栏/ }),
-    ).not.toBeInTheDocument();
+  it("turns the collapsed mark into the expand control", async () => {
+    const onNavFold = vi.fn();
+    const { container } = renderSidebar({ collapsed: true, onNavFold });
+    const button = screen.getByRole("button", { name: "展开导航栏" });
+    const row = container.querySelector(`.${styles.brandRow}`);
+    expect(row).toContainElement(button);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveClass(styles.brandExpand);
+    expect(button.querySelector("img")).toBeTruthy();
+    expect(button.querySelector("svg")?.getAttribute("class")).toContain(
+      "panel-left-open",
+    );
+
+    await userEvent.setup().click(button);
+    expect(onNavFold).toHaveBeenCalledTimes(1);
   });
 
   it("leaves room for the traffic lights", () => {

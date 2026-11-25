@@ -60,7 +60,7 @@ const HEALTH_LABEL: Record<Health, string> = {
 const HEALTH_COLOR: Record<Health, [string, string, string]> = {
   healthy: ["#dff3e9", "#398b6e", "#c4e8d7"],
   warning: ["#fdf3e8", "#c56a12", "#f3d7b4"],
-  critical: ["#fdefef", "#c64756", "#f4d0d4"],
+  critical: ["#fdefef", "#c60011", "#f3d0d2"],
   offline: ["#f1f3f6", "#a3abb8", "#dce0e6"],
 };
 

@@ -12,14 +12,14 @@ export default function ThinkingBubble({
   startedAt,
 }: ThinkingBubbleProps) {
   const { t } = useTranslation();
-  const typingSrc = `${import.meta.env.BASE_URL}octop-mascot-type.webp`;
+  const markSrc = `${import.meta.env.BASE_URL}logo_mark.svg`;
   const elapsed = useElapsedSince(startedAt);
 
   return (
     <div className={styles.thinkingBubble}>
       <div className={styles.avatarCol}>
         <div className={styles.botAvatar}>
-          <img src={typingSrc} alt="" aria-hidden draggable={false} />
+          <img src={markSrc} alt="" aria-hidden draggable={false} />
         </div>
       </div>
       <div className={styles.thinkingContent}>

@@ -10,7 +10,7 @@ import {
 
 describe("resolveExpertPalette", () => {
   it("matches exact curated swatches", () => {
-    expect(resolveExpertPalette("#E85D75")).toBe("rose");
+    expect(resolveExpertPalette("#E70013")).toBe("rose");
     expect(resolveExpertPalette("#6366F1")).toBe("indigo");
   });
 
@@ -23,6 +23,10 @@ describe("resolveExpertPalette", () => {
     expect(resolveExpertPalette("#e8f4ff")).toBe("indigo");
   });
 
+  it("keeps the pre-rebrand rose hex on the rose palette", () => {
+    expect(resolveExpertPalette("#E85D75")).toBe("rose");
+  });
+
   it("returns the hex for a palette key", () => {
     expect(expertPaletteColor("amber")).toBe("#F59E0B");
   });
@@ -30,8 +34,9 @@ describe("resolveExpertPalette", () => {
 
 describe("parseStoredColor", () => {
   it("restores the curated key when the hex matches a swatch exactly", () => {
+    expect(parseStoredColor("#E70013")).toBe("rose");
+    expect(parseStoredColor("#e70013")).toBe("rose");
     expect(parseStoredColor("#E85D75")).toBe("rose");
-    expect(parseStoredColor("#e85d75")).toBe("rose");
     expect(parseStoredColor(PALETTE_SWATCH.slate)).toBe("slate");
   });
 

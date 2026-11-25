@@ -6,6 +6,15 @@ import {
   type ThemePalette,
 } from "../styles/themePalettes";
 
+/**
+ * Curated swatch hexes stored before the Pinyu Red rebrand. Experts that still
+ * carry the old rose hex keep the same palette instead of snapping to a
+ * neighbouring hue (the old rose is now closer to amber than to red).
+ */
+const LEGACY_SWATCHES: Record<string, ThemePalette> = {
+  "#e85d75": "rose",
+};
+
 function parseHex(color: string): [number, number, number] | null {
   const raw = color.trim().replace(/^#/, "");
   if (!/^[0-9a-fA-F]{6}$/.test(raw) && !/^[0-9a-fA-F]{3}$/.test(raw)) {
@@ -46,6 +55,8 @@ export function resolveExpertPalette(
       return key;
     }
   }
+  const legacy = LEGACY_SWATCHES[normalized];
+  if (legacy) return legacy;
   const rgb = parseHex(normalized);
   if (!rgb) return DEFAULT_PALETTE;
 
@@ -77,6 +88,8 @@ export function parseStoredColor(
   for (const key of VALID_PALETTES) {
     if (PALETTE_SWATCH[key].toLowerCase() === normalized) return key;
   }
+  const legacy = LEGACY_SWATCHES[normalized];
+  if (legacy) return legacy;
   return normalized;
 }
 

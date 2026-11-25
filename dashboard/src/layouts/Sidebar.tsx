@@ -3,8 +3,13 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import AvatarDropdown from "../components/AvatarDropdown";
-import CurrentVersionBadge from "../components/CurrentVersionBadge";
-import { ArrowLeftRight, ChevronDown, PanelLeftClose, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+} from "lucide-react";
 import cx from "classnames";
 import { useTheme } from "../context/ThemeContext";
 import { useLayoutMode } from "../context/LayoutModeContext";
@@ -520,8 +525,8 @@ export default function Sidebar({
   const brandInner = (
     <>
       <img
-        src={isRailCollapsed ? publicUrl("logo_mark.svg") : wordmarkSrc}
-        alt="Octop"
+        src={isRailCollapsed ? publicUrl("logo_mark.png") : wordmarkSrc}
+        alt="品誉 AI"
         className={isRailCollapsed ? styles.brandMarkCollapsed : undefined}
         style={{
           height: isRailCollapsed ? 26 : isMobile ? 38 : 36,
@@ -532,12 +537,6 @@ export default function Sidebar({
           flexShrink: 0,
         }}
       />
-      {!isRailCollapsed && !isMobile && (
-        /* Let the version badges shrink without squeezing the wordmark. */
-        <div className={styles.brandMeta}>
-          <CurrentVersionBadge isMobile={isMobile} />
-        </div>
-      )}
     </>
   );
 
@@ -836,9 +835,28 @@ export default function Sidebar({
     </button>
   ) : null;
 
+  // Collapsed rail: the mark doubles as the expand control, so the one
+  // element that is always visible also reveals how to reopen the rail.
+  // Hover/focus swaps the logo for the panel-left-open glyph.
+  const collapsedBrand = (
+    <button
+      type="button"
+      className={styles.brandExpand}
+      onClick={onNavFold ?? onToggle}
+      aria-label={navFoldLabel}
+      aria-expanded={false}
+      aria-keyshortcuts={railShortcutAria("toggle-nav")}
+      title={navFoldHint}
+    >
+      {brandInner}
+      <PanelLeftOpen size={16} strokeWidth={1.8} aria-hidden />
+    </button>
+  );
+
   // Desktop: custom sidebar with icon-only collapsed mode.
-  // Expanded: fold control sits in the brand row, right of the version.
-  // Collapsed: the seam's center chevron expands it, so the mark stays clear.
+  // Expanded: fold control sits at the end of the brand row.
+  // Collapsed: the brand mark is itself the expand control; the seam's center
+  // chevron remains as a second target.
   return (
     <div className={styles.navRailHost}>
       <div
@@ -874,7 +892,7 @@ export default function Sidebar({
             isRailCollapsed && styles.brandRowCollapsed,
           )}
         >
-          {brandInner}
+          {isRailCollapsed ? collapsedBrand : brandInner}
           {navFoldButton}
         </div>
         <div

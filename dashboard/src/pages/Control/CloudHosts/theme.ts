@@ -50,9 +50,9 @@ export const TONE: Record<ToneKey, Tone> = {
   },
   alert: {
     key: "alert",
-    stroke: "#df5665",
-    track: "#fbe7e9",
-    ink: "#c64756",
+    stroke: "#e70013",
+    track: "#fbe3e4",
+    ink: "#c60011",
     bg: "#fdefef",
     label: "告警",
   },

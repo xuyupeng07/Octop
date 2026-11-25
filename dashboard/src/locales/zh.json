@@ -1,6 +1,6 @@
 {
   "app": {
-    "pageTitle": "Octop"
+    "pageTitle": "品誉 AI"
   },
   "layout": {
     "collapsePanel": "收起面板",
@@ -4374,7 +4374,6 @@
     "greeting": "嗨！你专属的智能伙伴来啦～",
     "teamHeading": "#{{name}}",
     "teamNameFallback": "团队",
-    "mascotSwitchHint": "点一下换个表情～",
     "descriptionWithAgentSuffix": "无论工作还是生活，说出你的想法",
     "descriptionWithTeamSuffix": "这是一个专家团队，成员会一起回答你的问题",
     "description": "无论工作还是生活，说出你的想法，我来搞定",
@@ -4471,7 +4470,7 @@
     "themeLight": "浅色",
     "themeDark": "深色",
     "palette": {
-      "rose": "玫瑰",
+      "rose": "品誉红",
       "tech": "科技",
       "indigo": "靛蓝",
       "teal": "青绿",

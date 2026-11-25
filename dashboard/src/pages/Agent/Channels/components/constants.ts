@@ -6,7 +6,6 @@ import dashboardIcon from "../../../../assets/channels/dashboard.svg";
 import yuanbaoIcon from "../../../../assets/channels/yuanbao.svg";
 import wecomIcon from "../../../../assets/channels/wecom.svg";
 import weixinIcon from "../../../../assets/channels/weixin.svg";
-import octopIcon from "../../../../assets/channels/octop.svg";
 import consoleIcon from "../../../../assets/channels/console.svg";
 import telegramIcon from "../../../../assets/channels/telegram.svg";
 import mqttIcon from "../../../../assets/channels/mqtt.png";
@@ -122,7 +121,7 @@ export const CHANNEL_ICONS: Record<ChannelKey, string> = {
   telegram: telegramIcon,
   dashboard: dashboardIcon,
   agentchat: consoleIcon,
-  octopbot: octopIcon,
+  octopbot: `${import.meta.env.BASE_URL}logo_mark.svg`,
 };
 
 /** Brand accent per channel — used for cron task card stripes, badges, etc. */
@@ -139,7 +138,7 @@ export const CHANNEL_COLORS: Record<ChannelKey, string> = {
   discord: "#5865F2",
   dashboard: "#6366F1",
   agentchat: "#64748B",
-  octopbot: "#10B981",
+  octopbot: "#E70013",
 };
 
 export function getChannelColor(channel: string): string {
