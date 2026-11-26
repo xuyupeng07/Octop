@@ -935,6 +935,18 @@ def _ensure_user_invites_schema(db: DatabasePool) -> None:
         )
 
 
+def _ensure_user_invite_usage_schema(db: DatabasePool) -> None:
+    """Add invite redemption quotas and backfill legacy single-use rows (v26)."""
+    if not _table_exists(db, "user_invites"):
+        return
+    _ensure_column(db, "user_invites", "max_uses", "INTEGER NOT NULL DEFAULT 1")
+    _ensure_column(db, "user_invites", "used_count", "INTEGER NOT NULL DEFAULT 0")
+    with db.connect() as conn:
+        conn.execute(
+            "UPDATE user_invites SET used_count = 1 WHERE used_at IS NOT NULL AND used_count = 0"
+        )
+
+
 def _ensure_user_role_schema(db: DatabasePool) -> None:
     """Role templates; users.role / user_invites.role store the template id (v18)."""
     if not _table_exists(db, "users"):
@@ -2028,6 +2040,8 @@ def _reconcile_pre_squash_schema_version(db: DatabasePool) -> None:
             if max_version >= 25:
                 _ensure_user_mfa_schema(db)
                 _ensure_instance_lease_schema(db)
+            if max_version >= 26:
+                _ensure_user_invite_usage_schema(db)
             with db.connect() as conn:
                 conn.execute("UPDATE _schema_version SET version = %s", (max_version,))
             return
@@ -2079,6 +2093,8 @@ def _reconcile_pre_squash_schema_version(db: DatabasePool) -> None:
     if max_version >= 25:
         _ensure_user_mfa_schema(db)
         _ensure_instance_lease_schema(db)
+    if max_version >= 26:
+        _ensure_user_invite_usage_schema(db)
     with db.connect() as conn:
         conn.execute("UPDATE _schema_version SET version = ?", (max_version,))
 
@@ -2119,6 +2135,7 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
     Version 16 adds ``agents.kind`` so team hosts can be listed.
     Version 17 adds sticky ``conversation_mode`` and ``pending_plan_path`` on threads.
     Version 18 adds ``user_role`` templates and non-FK role id/name snapshots.
+    Version 26 adds invite redemption quotas (``max_uses`` / ``used_count``).
     """
     if version == 2:
         if _table_exists(db, "cron_jobs"):
@@ -2261,6 +2278,11 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
         _ensure_user_mfa_schema(db)
         _ensure_instance_lease_schema(db)
         _ensure_thread_contributed_schema(db)
+        with db.connect() as conn:
+            conn.execute("UPDATE _schema_version SET version = ?", (version,))
+        return
+    if version == 26:
+        _ensure_user_invite_usage_schema(db)
         with db.connect() as conn:
             conn.execute("UPDATE _schema_version SET version = ?", (version,))
         return
@@ -2496,6 +2518,7 @@ def run_migrations(db: DatabasePool) -> None:
     _ensure_published_experts_schema(db)
     _ensure_usage_cache_schema(db)
     _ensure_user_invites_schema(db)
+    _ensure_user_invite_usage_schema(db)
     _ensure_thread_message_projection_schema(db)
     _ensure_cron_jobs_schema(db)
     _ensure_trajectory_events_schema(db)

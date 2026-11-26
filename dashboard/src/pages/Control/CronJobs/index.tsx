@@ -1,14 +1,5 @@
 import { useState, useEffect } from "react";
-import {
-  Button,
-  Card,
-  Empty,
-  Form,
-  Segmented,
-  Spin,
-  Tooltip,
-  Alert,
-} from "antd";
+import { Button, Form, Segmented, Spin, Tooltip, Alert } from "antd";
 import { LayoutGrid, List, RefreshCw } from "lucide-react";
 import type { CronJobSpecOutput } from "../../../api/types";
 import { useTranslation } from "react-i18next";
@@ -89,12 +80,60 @@ function CronJobsEmptyState({
   );
 }
 
+/**
+ * Branded empty state for "no task scope": keeps the PinYu logo from the
+ * first-task empty state, and points a user without any expert at creating one
+ * instead of at a switcher that has nothing to pick.
+ */
+function CronJobsNoAgentState({
+  canPickExpert,
+  onCreateExpert,
+}: {
+  /** There is at least one expert to choose from the page's expert bar. */
+  canPickExpert: boolean;
+  onCreateExpert: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className={styles.emptyState}>
+      <div className={styles.emptyStateIcon}>
+        <OctopEmptyMascot />
+      </div>
+      <h2 className={styles.emptyStateTitle}>
+        {t(
+          canPickExpert ? "cronJobs.pickAgentTitle" : "cronJobs.noExpertTitle",
+        )}
+      </h2>
+      <p className={styles.emptyStateDesc}>
+        {t(
+          canPickExpert ? "cronJobs.noAgentSelected" : "cronJobs.noExpertDesc",
+        )}
+      </p>
+      {canPickExpert ? null : (
+        <Button
+          type="primary"
+          onClick={onCreateExpert}
+          className={styles.emptyStateCreateBtn}
+        >
+          {t("cronJobs.createExpert")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function CronJobsPage() {
   const { t } = useTranslation();
   const { isMobile, viewMode, setViewMode, showCardView } =
     useCardTableView("table");
   const navigate = useNavigate();
-  const { activeAgentId, activeAgent } = useAgent();
+  const {
+    agents,
+    loading: agentsLoading,
+    activeAgentId,
+    activeAgent,
+  } = useAgent();
   const canManageJobs = activeAgent?.is_owner === true;
   const taskExamples = useTaskExamples(activeAgentId);
   const {
@@ -268,9 +307,12 @@ function CronJobsPage() {
         subtitle={t("pageShell.tasks.subtitle")}
         agentScoped
       >
-        <Card>
-          <Empty description={t("cronJobs.noAgentSelected")} />
-        </Card>
+        <CronJobsNoAgentState
+          // While the agent list is still loading, `agents` is empty for every
+          // user; don't flash a "create your first expert" CTA at them.
+          canPickExpert={agentsLoading || agents.length > 0}
+          onCreateExpert={() => navigate("/experts")}
+        />
       </PageShell>
     );
   }

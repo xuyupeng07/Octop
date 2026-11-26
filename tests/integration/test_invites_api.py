@@ -21,6 +21,9 @@ async def test_invite_create_list_redeem_and_one_time(env) -> None:
     assert invite["status"] == "pending"
     assert invite["note"] == "for bob"
     assert invite["code"]
+    assert invite["max_uses"] == 1
+    assert invite["used_count"] == 0
+    assert invite["remaining_uses"] == 1
     assert invite["invite_path"].startswith("/invite?code=")
     assert invite["invite_url"].endswith(invite["invite_path"])
     code = invite["code"]
@@ -33,6 +36,7 @@ async def test_invite_create_list_redeem_and_one_time(env) -> None:
     v = await c.post("/api/auth/invite/validate", json={"code": code})
     assert v.status_code == 200
     assert v.json()["ok"] is True
+    assert v.json()["remaining_uses"] == 1
 
     redeem = await c.post(
         "/api/auth/invite/redeem",
@@ -91,6 +95,69 @@ async def test_invite_create_list_redeem_and_one_time(env) -> None:
     listed2 = await c.get("/api/users/invites", headers=auth)
     row = next(x for x in listed2.json() if x["code"] == code)
     assert row["status"] == "used"
+    assert row["used_count"] == 1
+    assert row["remaining_uses"] == 0
+
+
+async def test_invite_multi_use_quota(env) -> None:
+    c, _srv, auth = env
+
+    created = await c.post(
+        "/api/users/invites",
+        headers=auth,
+        json={"note": "team", "max_uses": 2},
+    )
+    assert created.status_code == 201, created.text
+    invite = created.json()
+    assert invite["max_uses"] == 2
+    assert invite["used_count"] == 0
+    assert invite["remaining_uses"] == 2
+    code = invite["code"]
+
+    first = await c.post(
+        "/api/auth/invite/redeem",
+        json={"code": code, "username": "multi_one", "password": "InvitePass12"},
+    )
+    assert first.status_code == 200, first.text
+
+    validated = await c.post("/api/auth/invite/validate", json={"code": code})
+    assert validated.status_code == 200
+    assert validated.json()["remaining_uses"] == 1
+
+    second = await c.post(
+        "/api/auth/invite/redeem",
+        json={"code": code, "username": "multi_two", "password": "InvitePass12"},
+    )
+    assert second.status_code == 200, second.text
+
+    third = await c.post(
+        "/api/auth/invite/redeem",
+        json={"code": code, "username": "multi_three", "password": "InvitePass12"},
+    )
+    assert third.status_code == 409
+    assert third.json()["error"]["code"] == "INVITE_USED"
+
+    listed = await c.get("/api/users/invites", headers=auth)
+    row = next(x for x in listed.json() if x["code"] == code)
+    assert row["status"] == "used"
+    assert row["used_count"] == 2
+    assert row["remaining_uses"] == 0
+
+    unlimited = await c.post(
+        "/api/users/invites",
+        headers=auth,
+        json={"max_uses": 0},
+    )
+    assert unlimited.status_code == 201
+    assert unlimited.json()["max_uses"] == 0
+    assert unlimited.json()["remaining_uses"] is None
+
+    invalid = await c.post(
+        "/api/users/invites",
+        headers=auth,
+        json={"max_uses": -1},
+    )
+    assert invalid.status_code == 422
 
 
 async def test_invite_revoke(env) -> None:

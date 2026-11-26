@@ -245,7 +245,7 @@
     "USER_ROLE_ID_TAKEN": "This role ID is already in use.",
     "USER_GROUP_ID_INVALID": "Group ID must be 3-64 chars of letters/digits/underscore/hyphen, starting and ending with a letter or digit.",
     "USER_GROUP_ID_TAKEN": "This group ID is already in use.",
-    "INVITE_USED": "This invite code has already been used.",
+    "INVITE_USED": "This invite code has reached its registration limit.",
     "INVITE_EXPIRED": "This invite code has expired.",
     "INVITE_REVOKED": "This invite code has been revoked.",
     "INVITE_RATE_LIMITED": "Too many invite attempts. Try again later.",
@@ -2759,6 +2759,10 @@
       "runtimeMisfireGrace": "Misfire Grace (s)"
     },
     "noAgentSelected": "Pick an expert in the top-right switcher first to manage its scheduled tasks",
+    "pickAgentTitle": "Pick an expert",
+    "noExpertTitle": "No experts yet",
+    "noExpertDesc": "Create an expert first, then set up its scheduled tasks",
+    "createExpert": "Create an expert",
     "goToChat": "Send to chat"
   },
   "channels": {
@@ -4788,11 +4792,11 @@
     },
     "strong": {
       "contextNotice": "Strong memory is loaded once when a session starts and stays in that session's context.",
-      "description": "Maintain strong memory manually for important background and agreements that should always be available. Its content stays unchanged within a session; edits apply to new sessions. Regular memory is recalled as needed, adding relevant memories to the context each time. Asking the agent to remember something saves it to regular memory and leaves this document unchanged.",
+      "description": "Strong memory is maintained by the agent. Octop mirrors high-value facts from structured memory into the marked auto-maintained section; you can review or correct it here. Hand-written content outside that section is preserved. Edits apply on the next turn. Asking the agent to remember something writes structured memory first and then syncs it here.",
       "contentLabel": "Strong memory content",
       "placeholder": "Enter content to reference in every chat. Markdown is supported.",
       "discard": "Discard changes",
-      "saved": "Strong memory saved. It will apply to new sessions.",
+      "saved": "Strong memory saved. It will apply on the next turn.",
       "loadFailed": "Could not load strong memory. Please retry.",
       "saveFailed": "Could not save. Your changes have been kept; please retry."
     },
@@ -5321,10 +5325,10 @@
     },
     "userFile": {
       "contextNotice": "USER.md is loaded once when a session starts and stays in that session’s context.",
-      "description": "Maintain USER.md manually for personal details, names and communication preferences. Agents have read-only access, including during onboarding. Edits apply to new sessions. Manual documents take priority over ordinary memory; conflicts become review candidates. Remember requests go to ordinary memory and leave this document unchanged.",
+      "description": "USER.md is maintained by the agent at account level and shared by all experts. Octop mirrors names and preferences from structured memory into the marked auto-maintained section; you can review or correct it here. Hand-written content outside that section is preserved. Edits apply on the next turn.",
       "contentLabel": "User profile content (USER.md)",
       "placeholder": "Enter personal details and preferences. Markdown is supported.",
-      "saved": "User profile saved. It will apply to new sessions.",
+      "saved": "User profile saved. It will apply on the next turn.",
       "loadFailed": "Could not load the user profile. Please retry.",
       "saveFailed": "Could not save. Your changes have been kept; please retry."
     },
@@ -6365,6 +6369,8 @@
     "passwordMismatch": "Passwords do not match.",
     "createAccount": "Create account",
     "validateFailed": "Invalid invite code",
+    "remainingCount": "This invite can be used by {{count}} more people.",
+    "remainingUnlimited": "This invite has no registration limit, so you can share it with others.",
     "createFailed": "Could not create account",
     "successTitle": "You're in",
     "successHint": "Signing you in…"
@@ -6476,18 +6482,23 @@
     "inviteNotePlaceholder": "e.g. for Alice",
     "inviteExpiresDays": "Expires in (days)",
     "inviteExpiresDaysRequired": "Please set an expiry",
+    "inviteMaxUses": "People who can join",
+    "inviteMaxUsesHint": "Defaults to 1. Enter 0 for unlimited; the link stops working once the limit is reached.",
+    "inviteMaxUsesRequired": "Please set how many people can join",
     "inviteCopyUrl": "Copy invite link",
     "inviteCopied": "Invite link copied",
     "inviteCopyFailed": "Failed to copy invite link",
     "inviteRevoke": "Revoke",
-    "inviteRevokeConfirm": "Revoke this unused invite?",
+    "inviteRevokeConfirm": "Revoke this invite? The link stops working immediately.",
     "inviteRevokeSuccess": "Invite revoked",
     "inviteRevokeFailed": "Failed to revoke invite",
     "inviteCreatedAt": "Created {{time}}",
     "inviteExpiresAt": "Expires {{time}}",
+    "inviteUsage": "{{used}}/{{max}} joined",
+    "inviteUsageUnlimited": "{{used}} joined · unlimited",
     "inviteStatus": {
       "pending": "Pending",
-      "used": "Used",
+      "used": "Used up",
       "expired": "Expired",
       "revoked": "Revoked"
     },

@@ -1008,4 +1008,33 @@ async def put_extract_config(
     return {**merged, "supported_call_options": memory_extract_supported_options()}
 
 
+@router.post(
+    "/agents/{agent_id}/memory/documents:sync",
+    summary="Sync memory documents",
+    description=(
+        "Rebuild the auto-maintained sections of USER.md and MEMORY.md from "
+        "structured memory. Hand-written content outside those sections is preserved."
+    ),
+)
+async def sync_memory_documents(
+    agent_id: str,
+    as_user: int | None = None,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    """Force the agent-maintained document projection for the current scope."""
+    if as_user is not None and int(as_user) != int(getattr(user, "id", 0)):
+        raise OctopError(ErrorCode.FORBIDDEN, "memory cannot be viewed as another user")
+    require_agent_row(agent_id, user=user, as_user=None, server=server)
+    registry = server.app_runtime.agent_registry
+    return cast(
+        dict[str, Any],
+        await registry.sync_memory_documents(
+            agent_id,
+            int(getattr(user, "id", 0)),
+            force=True,
+        ),
+    )
+
+
 __all__ = ["router"]

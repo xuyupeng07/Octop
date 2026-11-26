@@ -678,7 +678,7 @@ async def test_shared_viewer_memory_is_isolated(env_with_provider) -> None:
 
 @pytest.mark.asyncio
 async def test_shared_viewer_memory_settings_are_private(env_with_provider) -> None:
-    from tests.support.auth import create_user, resolve_user_id
+    from tests.support.auth import create_user
 
     client, _srv, admin_auth = env_with_provider
     owner_auth = await create_user(client, admin_auth, username="settings_owner")

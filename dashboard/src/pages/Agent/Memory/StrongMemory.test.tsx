@@ -111,7 +111,7 @@ describe("Strong memory", () => {
     });
     expect(editor).toHaveValue("姓名：小王");
     expect(
-      screen.getByText(/USER.md 是账号级用户画像，由 Agent 主动维护/),
+      screen.getByText(/USER.md 是账号级用户画像，由 Agent 自动维护/),
     ).toBeInTheDocument();
     await user.clear(editor);
     await user.type(editor, "姓名：小李");
@@ -197,7 +197,7 @@ describe("Strong memory", () => {
     );
     await waitFor(() =>
       expect(message.success).toHaveBeenCalledWith(
-        expect.stringContaining("新会话"),
+        expect.stringContaining("下一轮"),
       ),
     );
   });

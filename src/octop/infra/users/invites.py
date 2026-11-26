@@ -1,4 +1,4 @@
-"""One-time user invite codes — create, validate, redeem."""
+"""Invite codes — create, validate, redeem."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ from octop.infra.utils.locale import normalize_locale
 DEFAULT_EXPIRES_DAYS = 7
 MIN_EXPIRES_DAYS = 1
 MAX_EXPIRES_DAYS = 90
+DEFAULT_MAX_USES = 1
+MAX_INVITE_USES = 1000
 _CODE_ALPHABET = string.ascii_letters + string.digits
 _CODE_LENGTH = 11
 
@@ -81,12 +83,20 @@ class InviteService:
         expires_in_days: int = DEFAULT_EXPIRES_DAYS,
         role_name: str | None = None,
         role: str | None = None,
+        max_uses: int = DEFAULT_MAX_USES,
     ) -> InviteRow:
         days = int(expires_in_days)
         if days < MIN_EXPIRES_DAYS or days > MAX_EXPIRES_DAYS:
             raise OctopError(
                 ErrorCode.FORBIDDEN,
                 f"expires_in_days must be between {MIN_EXPIRES_DAYS} and {MAX_EXPIRES_DAYS}",
+                status=400,
+            )
+        uses = int(max_uses)
+        if uses < 0 or uses > MAX_INVITE_USES:
+            raise OctopError(
+                ErrorCode.FORBIDDEN,
+                f"max_uses must be between 0 and {MAX_INVITE_USES}",
                 status=400,
             )
         cleaned = note.strip() if isinstance(note, str) else None
@@ -104,6 +114,7 @@ class InviteService:
                     note=cleaned,
                     role_name=role_name,
                     role=role,
+                    max_uses=uses,
                 )
                 self._services.audit_repo.write(
                     actor=actor_username,
@@ -150,7 +161,13 @@ class InviteService:
         if status == "revoked":
             raise OctopError(ErrorCode.INVITE_REVOKED, "invite revoked")
         _role_defaults_for_invite(self._services.db, row)
-        return {"ok": True, "expires_at": row.expires_at}
+        return {
+            "ok": True,
+            "expires_at": row.expires_at,
+            "max_uses": row.max_uses,
+            "used_count": row.used_count,
+            "remaining_uses": row.remaining_uses(),
+        }
 
     def redeem(
         self,

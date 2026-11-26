@@ -7,6 +7,7 @@ postgres when ``config_json.memory.backend`` says so.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 from collections import OrderedDict
@@ -22,6 +23,18 @@ from octop.infra.errors import ErrorCode, OctopError
 logger = logging.getLogger(__name__)
 
 _MEMORY_NS_PREFIX = "agent_"
+
+# Dashboard RPCs that can change atoms; the agent-maintained documents are
+# refreshed in the background so a UI edit does not wait for the next turn.
+_DOCUMENT_MUTATIONS = frozenset(
+    {
+        "create_atom",
+        "replace_atom",
+        "deprecate_atom",
+        "promote_candidate",
+        "reject_candidate",
+    }
+)
 
 
 def memory_namespace(agent_id: str) -> str:
@@ -235,7 +248,33 @@ def call_memory_rpc(
                 f"unknown memory dashboard method: {method!r}",
             )
         raise OctopError(ErrorCode.INTERNAL_ERROR, message)
+    if method in _DOCUMENT_MUTATIONS:
+        _schedule_document_sync(getattr(server, "app_runtime", None), agent_id, scope_viewer)
     return response["result"]
+
+
+def _schedule_document_sync(runtime: Any, agent_id: str, viewer_id: int | None) -> None:
+    """Refresh USER.md / MEMORY.md after a dashboard atom mutation."""
+    registry = getattr(runtime, "agent_registry", None)
+    if registry is None:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(
+        registry.sync_memory_documents(agent_id, viewer_id),
+        name=f"memory-documents-sync-{agent_id}",
+    )
+
+    def _done(finished: asyncio.Task[Any]) -> None:
+        if finished.cancelled():
+            return
+        error = finished.exception()
+        if error is not None:
+            logger.warning("memory document sync after dashboard edit failed", exc_info=error)
+
+    task.add_done_callback(_done)
 
 
 def invalidate_cached_memory(

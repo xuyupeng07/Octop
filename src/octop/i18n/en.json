@@ -533,7 +533,7 @@
     "USER_ROLE_ID_TAKEN": "This role ID is already in use.",
     "USER_GROUP_ID_INVALID": "Group ID must be 3-64 chars of letters/digits/underscore/hyphen, starting and ending with a letter or digit.",
     "USER_GROUP_ID_TAKEN": "This group ID is already in use.",
-    "INVITE_USED": "This invite code has already been used.",
+    "INVITE_USED": "This invite code has reached its registration limit.",
     "INVITE_EXPIRED": "This invite code has expired.",
     "INVITE_REVOKED": "This invite code has been revoked.",
     "INVITE_RATE_LIMITED": "Too many invite attempts. Try again later.",

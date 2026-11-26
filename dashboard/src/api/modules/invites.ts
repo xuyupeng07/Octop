@@ -18,12 +18,19 @@ export interface InviteRow {
   role_name?: string | null;
   /** Role-template public id applied at redeem time. */
   role?: string | null;
+  /** Redemption quota; 0 means unlimited. */
+  max_uses: number;
+  used_count: number;
+  /** Redemptions left, or null when unlimited. */
+  remaining_uses: number | null;
 }
 
 export interface InviteCreateBody {
   note?: string | null;
   expires_in_days?: number;
   role?: string | null;
+  /** Redemption quota; 0 means unlimited. */
+  max_uses?: number;
 }
 
 export interface InviteRedeemBody {
@@ -67,7 +74,13 @@ export const invitesApi = {
     request<InviteRow>(`/users/invites/${id}/revoke`, { method: "POST" }),
 
   validate: (code: string) =>
-    request<{ ok: boolean; expires_at: number }>("/auth/invite/validate", {
+    request<{
+      ok: boolean;
+      expires_at: number;
+      max_uses: number;
+      used_count: number;
+      remaining_uses: number | null;
+    }>("/auth/invite/validate", {
       method: "POST",
       body: JSON.stringify({ code }),
     }),

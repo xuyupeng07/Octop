@@ -41,6 +41,7 @@ def make_manager(tmp_path):
     registry._reclaim_wake = None
     registry.get_agent = lambda _: agent
     registry.memory_slim = MemorySlimCoordinator(registry)
+    registry._viewer_memory_slim = {}
     registry._lock = asyncio.Lock()
     registry._harness_manager = None
     registry._host_models = MagicMock()
@@ -209,7 +210,9 @@ def test_memory_dashboard_rejects_busy_before_opening_database(phase, monkeypatc
     from octop.api.common import memory_client
     from octop.infra.errors import ErrorCode, OctopError
 
-    monkeypatch.setattr(memory_client, "require_agent_owner_row", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        memory_client, "require_agent_row", lambda *args, **kwargs: SimpleNamespace(user_id=1)
+    )
     opened = []
     bridge = SimpleNamespace(handle=lambda _: {"result": "ok"})
 
@@ -228,7 +231,7 @@ def test_memory_dashboard_rejects_busy_before_opening_database(phase, monkeypatc
         "agent_id": "a",
         "method": "stats_counts",
         "params": {},
-        "user": None,
+        "user": SimpleNamespace(id=1),
         "as_user": None,
         "server": host,
     }

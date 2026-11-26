@@ -877,6 +877,17 @@ def test_build_harness_config_accepts_memory_extract_settings(manager: AgentMana
         assert cfg.memory_extract_idle_seconds == 600.0
 
 
+def test_build_harness_config_lets_agent_edit_manual_memory_documents(
+    manager: AgentManager,
+) -> None:
+    from octop_harness.memory.policy import manual_documents_locked
+
+    cfg = manager._build_harness_config(_row())
+
+    assert cfg.manual_document_policy == "agent"
+    assert not manual_documents_locked(memory_enabled=True, policy=cfg.manual_document_policy)
+
+
 def test_format_agent_start_error_unwraps_exception_group() -> None:
     exc = BaseExceptionGroup(
         "unhandled errors in a TaskGroup (1 sub-exception)",

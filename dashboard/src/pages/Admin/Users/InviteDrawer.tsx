@@ -78,6 +78,7 @@ export default function InviteDrawer({ open, onClose }: InviteDrawerProps) {
   const [form] = Form.useForm<{
     note?: string;
     expires_in_days: number;
+    max_uses: number;
     role?: string;
   }>();
 
@@ -102,13 +103,18 @@ export default function InviteDrawer({ open, onClose }: InviteDrawerProps) {
         setRoles(loaded);
         form.setFieldsValue({
           expires_in_days: 7,
+          max_uses: 1,
           note: undefined,
           role: presetInviteRoleId(loaded, actorIsAdmin),
         });
       })
       .catch((err) => {
         setRoles([]);
-        form.setFieldsValue({ expires_in_days: 7, note: undefined });
+        form.setFieldsValue({
+          expires_in_days: 7,
+          max_uses: 1,
+          note: undefined,
+        });
         message.error(apiErrorMessage(err, t("adminUsers.roleLoadFailed"), t));
       });
   }, [actorIsAdmin, open, form, refresh, t]);
@@ -127,6 +133,7 @@ export default function InviteDrawer({ open, onClose }: InviteDrawerProps) {
   const onCreate = async (values: {
     note?: string;
     expires_in_days: number;
+    max_uses: number;
     role?: string;
   }) => {
     setCreating(true);
@@ -134,12 +141,14 @@ export default function InviteDrawer({ open, onClose }: InviteDrawerProps) {
       const row = await invitesApi.create({
         note: values.note?.trim() || null,
         expires_in_days: values.expires_in_days,
+        max_uses: values.max_uses,
         role: values.role,
       });
       message.success(t("adminUsers.inviteCreateSuccess"));
       form.setFieldsValue({
         note: undefined,
         expires_in_days: 7,
+        max_uses: 1,
         role: presetInviteRoleId(roles, actorIsAdmin),
       });
       setRows((prev) => [row, ...prev.filter((r) => r.id !== row.id)]);
@@ -196,7 +205,7 @@ export default function InviteDrawer({ open, onClose }: InviteDrawerProps) {
         layout="vertical"
         requiredMark={false}
         onFinish={(v) => void onCreate(v)}
-        initialValues={{ expires_in_days: 7 }}
+        initialValues={{ expires_in_days: 7, max_uses: 1 }}
         className={styles.inviteCreateForm}
       >
         <Form.Item
@@ -266,6 +275,24 @@ export default function InviteDrawer({ open, onClose }: InviteDrawerProps) {
           ]}
         >
           <InputNumber min={1} max={90} style={{ width: "100%" }} />
+        </Form.Item>
+        <Form.Item
+          name="max_uses"
+          label={t("adminUsers.inviteMaxUses")}
+          extra={t("adminUsers.inviteMaxUsesHint")}
+          rules={[
+            {
+              required: true,
+              message: t("adminUsers.inviteMaxUsesRequired"),
+            },
+          ]}
+        >
+          <InputNumber
+            min={0}
+            max={1000}
+            precision={0}
+            style={{ width: "100%" }}
+          />
         </Form.Item>
         <Button
           type="primary"
@@ -367,6 +394,16 @@ export default function InviteDrawer({ open, onClose }: InviteDrawerProps) {
                     {row.note ? ` · ${row.note}` : ""}
                   </Text>
                   <div className={styles.inviteMeta}>
+                    <Text type="secondary">
+                      {row.max_uses > 0
+                        ? t("adminUsers.inviteUsage", {
+                            used: row.used_count,
+                            max: row.max_uses,
+                          })
+                        : t("adminUsers.inviteUsageUnlimited", {
+                            used: row.used_count,
+                          })}
+                    </Text>
                     <Text type="secondary">
                       {t("adminUsers.inviteCreatedAt", {
                         time: formatServerDateTime(row.created_at, timeZone),

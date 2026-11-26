@@ -14,6 +14,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, fields, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -33,6 +34,28 @@ from octop.infra.agents.acp import (
     install_acp_tool_titles,
 )
 from octop.infra.agents.memory.backend import memory_backend_from_agent_config
+from octop.infra.agents.memory.document_sync import (
+    STATE_FILE as MEMORY_DOCUMENT_STATE_FILE,
+)
+from octop.infra.agents.memory.document_sync import (
+    build_state as build_memory_document_state,
+)
+from octop.infra.agents.memory.document_sync import (
+    collect_atom_items,
+    deserialize_items,
+    items_signature,
+    parse_state,
+    serialize_items,
+    text_hash,
+)
+from octop.infra.agents.memory.documents import (
+    MEMORY_DOCUMENT,
+    USER_DOCUMENT,
+    build_document_plan,
+    document_for_item,
+    extract_auto_section,
+    merge_auto_section,
+)
 from octop.infra.agents.memory.scope_settings import (
     load_memory_scope,
     merge_memory_scope,
@@ -184,9 +207,22 @@ _AGENT_BOOT_START_TIMEOUT = 60.0
 # must be a valid bare SQL identifier: start with a letter, only [A-Za-z0-9_].
 _MEMORY_NS_PREFIX = "agent_"
 
+# ``USER.md`` / ``MEMORY.md`` are agent-maintained documents.  The host also
+# mirrors structured atoms into their marked auto sections, but the agent must
+# be able to read/write the files when the user asks for an explicit profile or
+# strong-memory change.
+_MANUAL_DOCUMENT_POLICY = "agent"
+
 _AGENT_STATES_NEEDING_MODEL_RELOAD = frozenset({"failed", "created"})
 
 _HARNESS_AGENT_CONFIG_FIELDS = frozenset(item.name for item in fields(HarnessAgentConfig))
+
+
+def _manual_document_policy_kwargs() -> dict[str, Any]:
+    """Pass the agent-owned document policy when the installed harness knows it."""
+    if "manual_document_policy" not in _HARNESS_AGENT_CONFIG_FIELDS:
+        return {}
+    return {"manual_document_policy": _MANUAL_DOCUMENT_POLICY}
 
 
 def _memory_namespace(agent_id: str) -> str:
@@ -653,6 +689,9 @@ class AgentManager:
         self._viewer_paths: dict[tuple[str, int], ViewerWorkspace] = {}
         self._viewer_workspaces: dict[tuple[str, int], Any] = {}
         self._viewer_scope_locks: dict[tuple[str, int], asyncio.Lock] = {}
+        # Serialize automatic / forced memory-document projection per scope.
+        self._memory_document_locks: dict[tuple[str, int | None], asyncio.Lock] = {}
+        self._memory_document_user_locks: dict[int, asyncio.Lock] = {}
         self._scoped_bootstrap_refresh: set[str] = set()
         # Last known shared-definition fingerprint per shared expert.  Used to
         # propagate SOUL/AGENTS/skill edits into existing viewer workspaces.
@@ -2025,6 +2064,225 @@ class AgentManager:
             user_id=user_id,
         )
 
+    def _memory_document_lock(self, agent_id: str, viewer_user_id: int | None) -> asyncio.Lock:
+        key = (agent_id, viewer_user_id)
+        lock = self._memory_document_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._memory_document_locks[key] = lock
+        return lock
+
+    def _memory_document_user_lock(self, user_id: int) -> asyncio.Lock:
+        lock = self._memory_document_user_locks.get(user_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._memory_document_user_locks[user_id] = lock
+        return lock
+
+    def _memory_document_state_path(self, user_id: int) -> Path:
+        return Path(self._paths.users_dir) / str(int(user_id)) / MEMORY_DOCUMENT_STATE_FILE
+
+    def _read_user_document_state(self, user_id: int) -> dict[str, Any]:
+        try:
+            raw = self._memory_document_state_path(user_id).read_bytes()
+        except OSError:
+            return {}
+        return parse_state(raw)
+
+    def _write_user_document_state(self, user_id: int, state: dict[str, Any]) -> None:
+        path = self._memory_document_state_path(user_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+    async def sync_memory_documents(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None = None,
+        *,
+        force: bool = False,
+        capture_profile: bool = True,
+    ) -> dict[str, Any]:
+        """Project structured atoms into the agent-maintained memory documents.
+
+        ``USER.md`` and ``MEMORY.md`` are always-loaded prompt documents.  The
+        host keeps a bounded, clearly marked section in each file in sync with
+        the agent's structured memory; content outside that section is left
+        untouched.  Running this after a turn makes facts saved by
+        ``memory_save`` (and newly extracted atoms) visible on the next turn.
+
+        ``MEMORY.md`` is per-agent.  ``USER.md`` is account-level, so the
+        per-user state file keeps every expert's contribution and renders their
+        union; one expert never overwrites another expert's profile facts.
+
+        The operation is best-effort and per-scope serialized.  Callers on a
+        chat path must not let a document I/O failure fail the reply.
+        """
+        agent = self.get_agent(agent_id, viewer_user_id)
+        runtime = getattr(agent, "_memory_runtime", None)
+        memory = getattr(runtime, "memory", None) if runtime is not None else None
+        workspace = getattr(agent, "workspace", None)
+        if memory is None or workspace is None:
+            return {
+                "status": "disabled",
+                "atoms": 0,
+                "user_changed": False,
+                "memory_changed": False,
+            }
+        language = str(getattr(getattr(agent, "config", None), "language", "zh") or "zh")
+        user_id = self._profile_user_id(agent_id, viewer_user_id)
+        async with self._memory_document_lock(agent_id, viewer_user_id):
+            if user_id is None:
+                return await self._sync_memory_documents_locked(
+                    agent_id=agent_id,
+                    viewer_user_id=viewer_user_id,
+                    memory=memory,
+                    workspace=workspace,
+                    language=language,
+                    user_id=None,
+                    force=force,
+                    capture_profile=capture_profile,
+                )
+            async with self._memory_document_user_lock(user_id):
+                return await self._sync_memory_documents_locked(
+                    agent_id=agent_id,
+                    viewer_user_id=viewer_user_id,
+                    memory=memory,
+                    workspace=workspace,
+                    language=language,
+                    user_id=user_id,
+                    force=force,
+                    capture_profile=capture_profile,
+                )
+
+    async def _sync_memory_documents_locked(
+        self,
+        *,
+        agent_id: str,
+        viewer_user_id: int | None,
+        memory: Any,
+        workspace: Any,
+        language: str,
+        user_id: int | None,
+        force: bool,
+        capture_profile: bool,
+    ) -> dict[str, Any]:
+        if capture_profile:
+            with suppress(Exception):
+                await self.capture_account_profile(agent_id, viewer_user_id)
+
+        items = await asyncio.to_thread(collect_atom_items, memory)
+        signature = items_signature(items)
+        state_path = workspace.system_rel(MEMORY_DOCUMENT_STATE_FILE)
+        workspace_state = parse_state(await workspace.adownload_bytes(state_path))
+        account_text = self.read_account_profile(agent_id, viewer_user_id)
+        if account_text is None:
+            user_raw = await workspace.adownload_bytes(USER_DOCUMENT)
+            account_text = user_raw.decode("utf-8") if user_raw is not None else ""
+        memory_raw = await workspace.adownload_bytes(MEMORY_DOCUMENT)
+        memory_text = memory_raw.decode("utf-8") if memory_raw is not None else ""
+        current_user_section = extract_auto_section(account_text).strip()
+        current_memory_section = extract_auto_section(memory_text).strip()
+
+        user_items = [item for item in items if document_for_item(item) == USER_DOCUMENT]
+        contributions: dict[str, list[Any]] = {}
+        user_state: dict[str, Any] = {}
+        if user_id is not None:
+            user_state = self._read_user_document_state(user_id)
+            raw_agents = user_state.get("agents")
+            if isinstance(raw_agents, dict):
+                for existing_id, entry in raw_agents.items():
+                    if isinstance(existing_id, str) and isinstance(entry, dict):
+                        contributions[existing_id] = deserialize_items(entry.get("items"))
+        contributions[agent_id] = user_items
+        combined_user_items = [item for entries in contributions.values() for item in entries]
+
+        user_plan = build_document_plan(
+            combined_user_items,
+            {USER_DOCUMENT: account_text},
+            language=language,
+        )
+        user_section = user_plan.sections.get(USER_DOCUMENT, "").strip()
+        new_user = merge_auto_section(account_text, user_plan.sections.get(USER_DOCUMENT, ""))
+        user_changed = new_user != account_text
+
+        memory_plan = build_document_plan(
+            items,
+            {MEMORY_DOCUMENT: memory_text},
+            language=language,
+        )
+        memory_section = memory_plan.sections.get(MEMORY_DOCUMENT, "").strip()
+        new_memory = merge_auto_section(memory_text, memory_plan.sections.get(MEMORY_DOCUMENT, ""))
+        memory_changed = new_memory != memory_text
+
+        agent_user_signature = items_signature(user_items)
+        same_user = text_hash(current_user_section) == text_hash(user_section)
+        if user_id is not None:
+            agents_state = user_state.get("agents")
+            entry = agents_state.get(agent_id) if isinstance(agents_state, dict) else None
+            same_user = (
+                same_user
+                and isinstance(entry, dict)
+                and entry.get("signature") == agent_user_signature
+            )
+        same_memory = (
+            workspace_state.get("signature") == signature
+            and workspace_state.get("memory_section") == text_hash(current_memory_section)
+            and text_hash(current_memory_section) == text_hash(memory_section)
+        )
+        if not force and same_user and same_memory:
+            return {
+                "status": "unchanged",
+                "atoms": len(items),
+                "user_changed": False,
+                "memory_changed": False,
+            }
+
+        if user_changed:
+            await self.save_account_profile(agent_id, viewer_user_id, new_user)
+        if memory_changed:
+            await workspace.awrite_text(MEMORY_DOCUMENT, new_memory, force=True)
+
+        synced_at = datetime.now(UTC)
+        if user_id is not None:
+            next_agents: dict[str, Any] = {}
+            for existing_id, entries in contributions.items():
+                next_agents[existing_id] = {
+                    "signature": items_signature(entries),
+                    "items": serialize_items(entries),
+                    "updated_at": synced_at.isoformat(),
+                }
+            self._write_user_document_state(
+                user_id,
+                {
+                    "version": 1,
+                    "agents": next_agents,
+                    "user_section": text_hash(user_section),
+                    "synced_at": synced_at.isoformat(),
+                },
+            )
+        await workspace.aupload_bytes(
+            state_path,
+            json.dumps(
+                build_memory_document_state(
+                    signature=signature,
+                    user_section=user_section,
+                    memory_section=memory_section,
+                    atom_count=len(items),
+                    synced_at=synced_at,
+                ),
+                ensure_ascii=False,
+            ).encode("utf-8"),
+        )
+        return {
+            "status": "synced",
+            "atoms": len(items),
+            "user_changed": user_changed,
+            "memory_changed": memory_changed,
+            "synced_at": synced_at.isoformat(),
+        }
+
     async def _refresh_thread_memory(
         self,
         runtime_key: str,
@@ -2776,6 +3034,10 @@ class AgentManager:
         finally:
             with suppress(Exception):
                 await self.capture_account_profile(agent_id, viewer_id)
+            # Keep the always-loaded documents current even when the model
+            # forgot to edit them.  A failure here must never fail the reply.
+            with suppress(Exception):
+                await self.sync_memory_documents(agent_id, viewer_id)
 
     def _turn_model_access_from_request(self, request: dict[str, Any]) -> Any:
         raw = request.get("user")
@@ -5288,6 +5550,7 @@ class AgentManager:
             acp_runners=acp_config.runners,
             acp_delegate_enabled=False,
             default_timezone=self._config.default_timezone,
+            **_manual_document_policy_kwargs(),
             **memory_settings,
         )
         if runner_id and "managed_runner" in _HARNESS_AGENT_CONFIG_FIELDS:
@@ -5690,6 +5953,7 @@ class AgentManager:
             skills_dir=skill_dirs or None,
             default_timezone=self._config.default_timezone,
             media_generation=self._media_generation.harness_config(),
+            **_manual_document_policy_kwargs(),
             **harness_fields,
             **_memory_extract_settings(cfg, is_ref_usable=self._providers.is_model_ref_usable),
             **_resolve_memory_backend_kwargs(cfg, workspace_dir=workspace_dir, config=self._config),

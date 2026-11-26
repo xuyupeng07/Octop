@@ -45,6 +45,9 @@ export default function InvitePage() {
 
   const [step, setStep] = useState<StepKey>(0);
   const [code, setCode] = useState(initialCode);
+  const [remainingUses, setRemainingUses] = useState<number | null | undefined>(
+    undefined,
+  );
   const [validating, setValidating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form] = Form.useForm<{
@@ -94,8 +97,9 @@ export default function InvitePage() {
     }
     setValidating(true);
     try {
-      await invitesApi.validate(trimmed);
+      const res = await invitesApi.validate(trimmed);
       setCode(trimmed);
+      setRemainingUses(res.remaining_uses);
       setStep(1);
     } catch (err) {
       message.error(apiErrorMessage(err, t("invite.validateFailed"), t));
@@ -208,6 +212,16 @@ export default function InvitePage() {
               requiredMark={false}
               onFinish={(v) => void onCreate(v)}
             >
+              {remainingUses !== undefined ? (
+                <Text
+                  type="secondary"
+                  style={{ display: "block", marginBottom: 12, fontSize: 12 }}
+                >
+                  {remainingUses === null
+                    ? t("invite.remainingUnlimited")
+                    : t("invite.remainingCount", { count: remainingUses })}
+                </Text>
+              ) : null}
               <Form.Item
                 name="username"
                 label={t("invite.username")}

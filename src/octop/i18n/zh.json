@@ -533,7 +533,7 @@
     "USER_ROLE_ID_TAKEN": "该角色 ID 已被使用。",
     "USER_GROUP_ID_INVALID": "分组 ID 须为 3-64 位字母/数字/下划线/连字符，且以字母或数字开头结尾。",
     "USER_GROUP_ID_TAKEN": "该分组 ID 已被使用。",
-    "INVITE_USED": "该邀请码已被使用。",
+    "INVITE_USED": "该邀请码的注册名额已用完。",
     "INVITE_EXPIRED": "该邀请码已过期。",
     "INVITE_REVOKED": "该邀请码已被撤销。",
     "INVITE_RATE_LIMITED": "邀请尝试次数过多，请稍后再试。",
