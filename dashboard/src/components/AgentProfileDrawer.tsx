@@ -3,6 +3,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,7 +15,9 @@ import { withFromWorkspace } from "../utils/fromWorkspace";
 import type { OctopAgent } from "../context/AgentContext";
 import { useAgent } from "../context/AgentContext";
 import { useCurrentUser } from "../hooks/useCurrentUser";
+import { isSharedExpertViewer } from "../utils/sharedExpert";
 import { isAgentChatReady } from "../utils/agentError";
+import { MBTI_UI_ENABLED } from "../config/features";
 import { isTeamAgent } from "../utils/teamAgent";
 import {
   listAgentSubagents,
@@ -34,6 +37,7 @@ import { useSkillDisplayName } from "../pages/Agent/Skills/skillDisplayNames";
 import { DEFAULT_SKILL_EMOJI } from "../pages/Agent/Skills/skillMarkdown";
 import SubagentCatalogDrawer from "../pages/Experts/components/SubagentCatalogDrawer";
 import SkillCatalogDrawer from "../pages/Experts/components/SkillCatalogDrawer";
+import ExpertAgentAvatar from "../pages/Chat/components/ExpertAgentAvatar";
 import WorkspaceDrawer from "../pages/Agent/Workspace/components/WorkspaceDrawer";
 import {
   resolveSubagentAccent,
@@ -117,7 +121,10 @@ export default function AgentProfileDrawer({
 }: AgentProfileDrawerProps) {
   const { t } = useTranslation();
   const { agents } = useAgent();
-  const viewerId = useCurrentUser()?.id;
+  const currentUser = useCurrentUser();
+  const viewerId = currentUser?.id;
+  /** Share-only viewer: read-only profile, no owner-only sections or actions. */
+  const isViewer = isSharedExpertViewer(agent ?? {}, currentUser);
   const skillDisplayName = useSkillDisplayName();
   const [loading, setLoading] = useState(false);
   const [filesLoading, setFilesLoading] = useState(false);
@@ -185,26 +192,33 @@ export default function AgentProfileDrawer({
     const load = async () => {
       try {
         if (isTeamAgent(agent)) {
-          try {
-            const team = await teamsApi.get(agent.agent_id);
-            if (cancelled) return;
-            setDetail({
-              name: team.name,
-              description: team.description ?? null,
-            });
-            setTeamMembers(team.members);
-          } catch {
-            if (cancelled) return;
+          if (isViewer) {
             setDetail({
               name: agent.name,
               description: agent.description ?? null,
             });
-            setTeamMembers(
-              (agent.member_ids ?? []).map((id) => ({
-                agent_id: id,
-                name: id,
-              })),
-            );
+          } else {
+            try {
+              const team = await teamsApi.get(agent.agent_id);
+              if (cancelled) return;
+              setDetail({
+                name: team.name,
+                description: team.description ?? null,
+              });
+              setTeamMembers(team.members);
+            } catch {
+              if (cancelled) return;
+              setDetail({
+                name: agent.name,
+                description: agent.description ?? null,
+              });
+              setTeamMembers(
+                (agent.member_ids ?? []).map((id) => ({
+                  agent_id: id,
+                  name: id,
+                })),
+              );
+            }
           }
         } else {
           const ag = await request<AgentDetail>(`/agents/${agent.agent_id}`);
@@ -215,19 +229,22 @@ export default function AgentProfileDrawer({
         setLoading(false);
 
         if (isAgentChatReady(agent.state)) {
-          setFilesLoading(true);
-          void fetchConfigMdFiles(agent.agent_id)
-            .then((files) => {
-              if (!cancelled) setWorkspaceFiles(files);
-            })
-            .catch(() => {
-              if (!cancelled) setWorkspaceFiles([]);
-            })
-            .finally(() => {
-              if (!cancelled) setFilesLoading(false);
-            });
+          if (!isViewer) {
+            setFilesLoading(true);
+            void fetchConfigMdFiles(agent.agent_id)
+              .then((files) => {
+                if (!cancelled) setWorkspaceFiles(files);
+              })
+              .catch(() => {
+                if (!cancelled) setWorkspaceFiles([]);
+              })
+              .finally(() => {
+                if (!cancelled) setFilesLoading(false);
+              });
+          }
 
           if (!isTeamAgent(agent)) {
+            // Read-only catalog: shared viewers may list skills, never mutate.
             void request<SkillSummary[]>(`/agents/${agent.agent_id}/skills`)
               .then((skills) => {
                 if (!cancelled) setAgentSkills(workspaceSkills(skills));
@@ -236,13 +253,15 @@ export default function AgentProfileDrawer({
                 if (!cancelled) setAgentSkills([]);
               });
 
-            void listAgentSubagents(agent.agent_id)
-              .then((rows) => {
-                if (!cancelled) setSubagents(rows);
-              })
-              .catch(() => {
-                if (!cancelled) setSubagents([]);
-              });
+            if (!isViewer) {
+              void listAgentSubagents(agent.agent_id)
+                .then((rows) => {
+                  if (!cancelled) setSubagents(rows);
+                })
+                .catch(() => {
+                  if (!cancelled) setSubagents([]);
+                });
+            }
           }
         }
       } catch {
@@ -254,7 +273,7 @@ export default function AgentProfileDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, agent]);
+  }, [open, agent, isViewer]);
 
   useEffect(() => {
     if (!open) {
@@ -334,6 +353,12 @@ export default function AgentProfileDrawer({
     }
 
     const isTeam = isTeamAgent(agent);
+    const accent = agent.color?.trim() || "#6366f1";
+    const description = (
+      detail?.description ||
+      agent.description ||
+      t("chat.agentNoDescription")
+    ).trim();
 
     return (
       <>
@@ -341,60 +366,48 @@ export default function AgentProfileDrawer({
           <div className={expertStyles.drawerSectionTitle}>
             {t("experts.basicInfo")}
           </div>
-          <div className={styles.nameRow}>
-            <div className={styles.name}>{detail?.name ?? agent.name}</div>
-            <CopyableResourceId
-              label={isTeam ? t("experts.teamId") : t("experts.agentId")}
-              value={agent.agent_id}
-              copyTitle={
-                isTeam ? t("experts.copyTeamId") : t("experts.copyAgentId")
-              }
-              className={styles.agentId}
-            />
-          </div>
-          <p
-            style={{
-              margin: 0,
-              fontSize: 13,
-              lineHeight: 1.6,
-              color: "var(--fn-text-secondary)",
-              wordBreak: "break-word",
-            }}
+          <div
+            className={styles.profileHero}
+            style={{ "--hero-accent": accent } as CSSProperties}
           >
-            {detail?.description ||
-              agent.description ||
-              t("chat.agentNoDescription")}
-          </p>
-          {isTeam ? (
-            <p
-              style={{
-                margin: "10px 0 0",
-                fontSize: 12,
-                lineHeight: 1.5,
-                color: "var(--fn-text-tertiary)",
-              }}
-            >
-              {t("chat.teamProfile.hostNote")}
-            </p>
-          ) : (
-            <div
-              style={{
-                marginTop: 10,
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-                flexWrap: "wrap",
-              }}
-            >
-              <span style={{ fontSize: 12, color: "var(--fn-text-tertiary)" }}>
-                {t("experts.table.persona")}
-              </span>
-              <MbtiPersonaTag value={agent.persona_mbti} />
+            <div className={styles.heroTop}>
+              <div className={styles.heroAvatarRing}>
+                <ExpertAgentAvatar
+                  iconUrl={agent.icon_url}
+                  iconName={agent.icon_name}
+                  color={agent.color}
+                  size={64}
+                />
+              </div>
+              <div className={styles.heroIdentity}>
+                <div className={styles.name}>{detail?.name ?? agent.name}</div>
+                <CopyableResourceId
+                  label={isTeam ? t("experts.teamId") : t("experts.agentId")}
+                  value={agent.agent_id}
+                  copyTitle={
+                    isTeam ? t("experts.copyTeamId") : t("experts.copyAgentId")
+                  }
+                  className={styles.agentId}
+                />
+              </div>
             </div>
-          )}
+            <p className={styles.heroDesc}>{description}</p>
+            {isTeam ? (
+              <p className={styles.heroNote}>
+                {t("chat.teamProfile.hostNote")}
+              </p>
+            ) : MBTI_UI_ENABLED ? (
+              <div className={styles.heroPersona}>
+                <span className={styles.heroPersonaLabel}>
+                  {t("experts.table.persona")}
+                </span>
+                <MbtiPersonaTag value={agent.persona_mbti} />
+              </div>
+            ) : null}
+          </div>
         </div>
 
-        {isTeam ? (
+        {isTeam && !isViewer ? (
           <div className={expertStyles.drawerSection}>
             <div className={expertStyles.drawerSectionTitle}>
               {t("chat.teamProfile.members")}
@@ -442,12 +455,15 @@ export default function AgentProfileDrawer({
                               style={{
                                 color: accent,
                                 background: `${accent}1a`,
+                                width: 44,
+                                height: 44,
+                                borderRadius: 12,
                               }}
                             >
                               <ExpertIcon
                                 iconUrl={member.icon_url}
                                 iconName={member.icon_name}
-                                size={16}
+                                size={member.icon_url ? 44 : 26}
                               />
                             </div>
                           </ManagedAvatarMark>
@@ -469,104 +485,106 @@ export default function AgentProfileDrawer({
           </div>
         ) : null}
 
-        <div className={expertStyles.drawerSection}>
-          <Collapse
-            ghost
-            className={expertStyles.drawerCollapse}
-            defaultActiveKey={["config"]}
-            items={[
-              {
-                key: "config",
-                label: (
-                  <div className={styles.sectionTitleRow}>
-                    <div className={expertStyles.drawerSectionTitle}>
-                      {t("experts.configFiles", {
-                        count: workspaceFiles.length,
-                      })}
+        {!isViewer ? (
+          <div className={expertStyles.drawerSection}>
+            <Collapse
+              ghost
+              className={expertStyles.drawerCollapse}
+              defaultActiveKey={["config"]}
+              items={[
+                {
+                  key: "config",
+                  label: (
+                    <div className={styles.sectionTitleRow}>
+                      <div className={expertStyles.drawerSectionTitle}>
+                        {t("experts.configFiles", {
+                          count: workspaceFiles.length,
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        className={styles.viewMoreLink}
+                        disabled={!isAgentChatReady(agent.state)}
+                        title={
+                          isAgentChatReady(agent.state)
+                            ? undefined
+                            : t("workspace.requiresRunning")
+                        }
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (!isAgentChatReady(agent.state)) return;
+                          setWorkspaceDrawerOpen(true);
+                        }}
+                      >
+                        {t("common.viewMore")}
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className={styles.viewMoreLink}
-                      disabled={!isAgentChatReady(agent.state)}
-                      title={
-                        isAgentChatReady(agent.state)
-                          ? undefined
-                          : t("workspace.requiresRunning")
-                      }
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        if (!isAgentChatReady(agent.state)) return;
-                        setWorkspaceDrawerOpen(true);
-                      }}
-                    >
-                      {t("common.viewMore")}
-                    </button>
-                  </div>
-                ),
-                children: (
-                  <div className={expertStyles.fileList}>
-                    {filesLoading ? (
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "center",
-                          padding: "16px 0",
-                        }}
-                      >
-                        <Spin size="small" />
-                      </div>
-                    ) : workspaceFiles.length === 0 ? (
-                      <div
-                        style={{
-                          fontSize: 13,
-                          color: "var(--fn-text-tertiary)",
-                          padding: "8px 0",
-                        }}
-                      >
-                        {t("experts.noWorkspaceFiles")}
-                      </div>
-                    ) : (
-                      workspaceFiles.map((file) => {
-                        const basename = displayName(file);
-                        const meta = metaForFile(basename, t);
-                        return (
-                          <div key={file} className={expertStyles.fileItem}>
-                            <button
-                              type="button"
-                              className={expertStyles.fileItemMain}
-                              onClick={() => void openFileView(file)}
-                            >
-                              <div
-                                className={expertStyles.fileIcon}
-                                style={{
-                                  color: meta.color,
-                                  background: `${meta.color}1a`,
-                                }}
+                  ),
+                  children: (
+                    <div className={expertStyles.fileList}>
+                      {filesLoading ? (
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "center",
+                            padding: "16px 0",
+                          }}
+                        >
+                          <Spin size="small" />
+                        </div>
+                      ) : workspaceFiles.length === 0 ? (
+                        <div
+                          style={{
+                            fontSize: 13,
+                            color: "var(--fn-text-tertiary)",
+                            padding: "8px 0",
+                          }}
+                        >
+                          {t("experts.noWorkspaceFiles")}
+                        </div>
+                      ) : (
+                        workspaceFiles.map((file) => {
+                          const basename = displayName(file);
+                          const meta = metaForFile(basename, t);
+                          return (
+                            <div key={file} className={expertStyles.fileItem}>
+                              <button
+                                type="button"
+                                className={expertStyles.fileItemMain}
+                                onClick={() => void openFileView(file)}
                               >
-                                {meta.icon}
-                              </div>
-                              <div className={expertStyles.fileMeta}>
-                                <div className={expertStyles.fileLabel}>
-                                  {meta.label}
+                                <div
+                                  className={expertStyles.fileIcon}
+                                  style={{
+                                    color: meta.color,
+                                    background: `${meta.color}1a`,
+                                  }}
+                                >
+                                  {meta.icon}
                                 </div>
-                                <div className={expertStyles.filePath}>
-                                  {basename}
+                                <div className={expertStyles.fileMeta}>
+                                  <div className={expertStyles.fileLabel}>
+                                    {meta.label}
+                                  </div>
+                                  <div className={expertStyles.filePath}>
+                                    {basename}
+                                  </div>
                                 </div>
-                              </div>
-                              <span className={expertStyles.fileHint}>
-                                {t("common.view")}
-                              </span>
-                            </button>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                ),
-              },
-            ]}
-          />
-        </div>
+                                <span className={expertStyles.fileHint}>
+                                  {t("common.view")}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </div>
+        ) : null}
 
         {!isTeam ? (
           <>
@@ -585,16 +603,18 @@ export default function AgentProfileDrawer({
                             count: agentSkills.length,
                           })}
                         </div>
-                        <button
-                          type="button"
-                          className={styles.viewMoreLink}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSkillCatalogOpen(true);
-                          }}
-                        >
-                          {t("common.viewMore")}
-                        </button>
+                        {!isViewer ? (
+                          <button
+                            type="button"
+                            className={styles.viewMoreLink}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSkillCatalogOpen(true);
+                            }}
+                          >
+                            {t("common.viewMore")}
+                          </button>
+                        ) : null}
                       </div>
                     ),
                     children: (
@@ -606,7 +626,9 @@ export default function AgentProfileDrawer({
                             margin: "0 0 8px",
                           }}
                         >
-                          {t("experts.skillFilesHint")}
+                          {isViewer
+                            ? t("experts.skillFilesViewerHint")
+                            : t("experts.skillFilesHint")}
                         </p>
                         <div className={expertStyles.fileList}>
                           {agentSkills.length === 0 ? (
@@ -664,93 +686,95 @@ export default function AgentProfileDrawer({
               />
             </div>
 
-            <div className={expertStyles.drawerSection}>
-              <Collapse
-                ghost
-                className={expertStyles.drawerCollapse}
-                defaultActiveKey={["subagents"]}
-                items={[
-                  {
-                    key: "subagents",
-                    label: (
-                      <div className={styles.sectionTitleRow}>
-                        <div className={expertStyles.drawerSectionTitle}>
-                          {t("experts.subagentFilesTitle", {
-                            count: subagents.length,
-                          })}
+            {!isViewer ? (
+              <div className={expertStyles.drawerSection}>
+                <Collapse
+                  ghost
+                  className={expertStyles.drawerCollapse}
+                  defaultActiveKey={["subagents"]}
+                  items={[
+                    {
+                      key: "subagents",
+                      label: (
+                        <div className={styles.sectionTitleRow}>
+                          <div className={expertStyles.drawerSectionTitle}>
+                            {t("experts.subagentFilesTitle", {
+                              count: subagents.length,
+                            })}
+                          </div>
+                          <button
+                            type="button"
+                            className={styles.viewMoreLink}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSubagentCatalogOpen(true);
+                            }}
+                          >
+                            {t("common.viewMore")}
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          className={styles.viewMoreLink}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            setSubagentCatalogOpen(true);
-                          }}
-                        >
-                          {t("common.viewMore")}
-                        </button>
-                      </div>
-                    ),
-                    children: (
-                      <>
-                        <p
-                          style={{
-                            fontSize: 12,
-                            color: "var(--fn-text-tertiary)",
-                            margin: "0 0 8px",
-                          }}
-                        >
-                          {t("experts.subagentFilesHint")}
-                        </p>
-                        <div className={expertStyles.fileList}>
-                          {subagents.length === 0 ? (
-                            <div
-                              style={{
-                                fontSize: 13,
-                                color: "var(--fn-text-tertiary)",
-                                padding: "8px 0",
-                              }}
-                            >
-                              {t("experts.noSubagentFiles")}
-                            </div>
-                          ) : (
-                            subagents.map((sub) => (
-                              <ProfileEntityCard
-                                key={sub.slug}
-                                icon={
-                                  <div
-                                    className={expertStyles.fileIcon}
-                                    style={subagentAccentIconStyle(
-                                      resolveSubagentAccent(sub.color),
-                                    )}
-                                  >
-                                    {sub.emoji ?? "🤖"}
-                                  </div>
-                                }
-                                title={sub.name}
-                                trailing={
-                                  <Tag
-                                    color="blue"
-                                    style={{
-                                      margin: 0,
-                                      fontSize: 11,
-                                      lineHeight: "18px",
-                                    }}
-                                  >
-                                    {sub.slug}
-                                  </Tag>
-                                }
-                                description={sub.description}
-                              />
-                            ))
-                          )}
-                        </div>
-                      </>
-                    ),
-                  },
-                ]}
-              />
-            </div>
+                      ),
+                      children: (
+                        <>
+                          <p
+                            style={{
+                              fontSize: 12,
+                              color: "var(--fn-text-tertiary)",
+                              margin: "0 0 8px",
+                            }}
+                          >
+                            {t("experts.subagentFilesHint")}
+                          </p>
+                          <div className={expertStyles.fileList}>
+                            {subagents.length === 0 ? (
+                              <div
+                                style={{
+                                  fontSize: 13,
+                                  color: "var(--fn-text-tertiary)",
+                                  padding: "8px 0",
+                                }}
+                              >
+                                {t("experts.noSubagentFiles")}
+                              </div>
+                            ) : (
+                              subagents.map((sub) => (
+                                <ProfileEntityCard
+                                  key={sub.slug}
+                                  icon={
+                                    <div
+                                      className={expertStyles.fileIcon}
+                                      style={subagentAccentIconStyle(
+                                        resolveSubagentAccent(sub.color),
+                                      )}
+                                    >
+                                      {sub.emoji ?? "🤖"}
+                                    </div>
+                                  }
+                                  title={sub.name}
+                                  trailing={
+                                    <Tag
+                                      color="blue"
+                                      style={{
+                                        margin: 0,
+                                        fontSize: 11,
+                                        lineHeight: "18px",
+                                      }}
+                                    >
+                                      {sub.slug}
+                                    </Tag>
+                                  }
+                                  description={sub.description}
+                                />
+                              ))
+                            )}
+                          </div>
+                        </>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
+            ) : null}
           </>
         ) : null}
       </>
@@ -792,7 +816,7 @@ export default function AgentProfileDrawer({
           {viewingFile ? renderFileContent() : renderProfileContent()}
         </Drawer>
 
-        {!isTeamAgent(agent) ? (
+        {!isTeamAgent(agent) && !isViewer ? (
           <>
             <SkillCatalogDrawer
               agentId={agent?.agent_id ?? ""}
@@ -840,7 +864,7 @@ export default function AgentProfileDrawer({
         {renderFileContent()}
       </Drawer>
 
-      {!isTeamAgent(agent) ? (
+      {!isTeamAgent(agent) && !isViewer ? (
         <>
           <SkillCatalogDrawer
             agentId={agent?.agent_id ?? ""}

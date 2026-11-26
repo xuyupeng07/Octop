@@ -18,7 +18,6 @@ vi.mock("../../../utils/antdMessage", () => ({
   message: {
     error: vi.fn(),
     success: vi.fn(),
-    loading: vi.fn(() => undefined),
   },
 }));
 
@@ -34,6 +33,7 @@ const t = ((key: string) =>
 
 const confirmMock = vi.mocked(modal.confirm);
 const errorMock = vi.mocked(message.error);
+const successMock = vi.mocked(message.success);
 const deleteMock = vi.mocked(octopThreadsApi.delete);
 
 function turnActiveError(): Error {
@@ -45,7 +45,7 @@ function turnActiveError(): Error {
 }
 
 function openDialog(
-  onConfirm: (compact: boolean) => Promise<boolean | null | void>,
+  onConfirm: () => Promise<boolean | null | void>,
 ): ReturnType<typeof vi.fn> {
   const destroy = vi.fn();
   confirmMock.mockImplementation((config) => {
@@ -60,38 +60,33 @@ describe("confirmDeleteConversation", () => {
   beforeEach(() => {
     confirmMock.mockReset();
     errorMock.mockReset();
+    successMock.mockReset();
     deleteMock.mockReset();
   });
 
   it("keeps the dialog open when delete returns 409 THREAD_TURN_ACTIVE", async () => {
     deleteMock.mockRejectedValue(turnActiveError());
-    const destroy = openDialog((compact) =>
-      deleteConversation("agent-a", "thr_1", compact, t),
-    );
+    const destroy = openDialog(() => deleteConversation("agent-a", "thr_1", t));
 
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: "chat.deleteSessionOnly" }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
     });
 
-    expect(deleteMock).toHaveBeenCalledWith("agent-a", "thr_1", false);
+    expect(deleteMock).toHaveBeenCalledWith("agent-a", "thr_1");
     expect(errorMock).toHaveBeenCalledWith(TURN_ACTIVE);
     expect(destroy).not.toHaveBeenCalled();
   });
 
   it("closes the dialog after a successful delete", async () => {
-    deleteMock.mockResolvedValue({ compacted: false, scheduled: true });
-    const destroy = openDialog((compact) =>
-      deleteConversation("agent-a", "thr_1", compact, t),
-    );
+    deleteMock.mockResolvedValue(undefined);
+    const destroy = openDialog(() => deleteConversation("agent-a", "thr_1", t));
 
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: "chat.deleteSessionOnly" }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
     });
 
+    expect(deleteMock).toHaveBeenCalledWith("agent-a", "thr_1");
+    expect(successMock).toHaveBeenCalledWith("chat.deleteSessionDone");
     expect(destroy).toHaveBeenCalledOnce();
   });
 });

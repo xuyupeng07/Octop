@@ -343,8 +343,14 @@ class GlobalProcessor:
                 mcp_names = _mcp_server_names(request.get("mcp_servers"))
                 captures_model_system = self._captures_model_system_prompt(agent_id)
                 if not captures_model_system:
+                    raw_viewer = request.get("user") if isinstance(request, dict) else None
+                    try:
+                        viewer_id = int(raw_viewer) if raw_viewer is not None else None
+                    except (TypeError, ValueError):
+                        viewer_id = None
                     workspace_files = [
-                        (name, "") for name in await self._trajectory_workspace_files(agent_id)
+                        (name, "")
+                        for name in await self._trajectory_workspace_files(agent_id, viewer_id)
                     ]
             for chunk in build_turn_start_chunks(
                 include_system=include_system,
@@ -424,11 +430,13 @@ class GlobalProcessor:
             return False
         return callable(getattr(agent, "model_system_prompt", None))
 
-    async def _trajectory_workspace_files(self, agent_id: str) -> list[str]:
+    async def _trajectory_workspace_files(
+        self, agent_id: str, viewer_user_id: int | None = None
+    ) -> list[str]:
         """Existing memory paths, for harness builds that do not capture the prompt."""
         from octop.infra.history.trajectory.turn_context import memory_file_order  # noqa: PLC0415
 
-        workspace = harness_workspace_for_agent(self._agent_manager, agent_id)
+        workspace = harness_workspace_for_agent(self._agent_manager, agent_id, viewer_user_id)
         if workspace is None:
             return []
         out: list[str] = []
@@ -990,7 +998,7 @@ class GlobalProcessor:
         )
         self._schedule_auto_thread_title(thread_id, msg.text, user_id=user_id)
 
-        media_backend = media_backend_for_agent(self._agent_manager, agent_id)
+        media_backend = media_backend_for_agent(self._agent_manager, agent_id, user_id)
         content = await build_content_from_message(
             msg,
             media_backend=media_backend,
@@ -1405,7 +1413,7 @@ class GlobalProcessor:
 
         stream_ok = False
         failure_saved = False
-        harness_workspace = harness_workspace_for_agent(self._agent_manager, agent_id)
+        harness_workspace = harness_workspace_for_agent(self._agent_manager, agent_id, user_id)
         usage_tracker = UsageTracker()
         # Align with IM stream_project: only push tool_call ids opened this
         # turn, then dedupe intra-turn replays and identical path/URL frames.
@@ -1634,7 +1642,7 @@ class GlobalProcessor:
     ) -> dict[str, Any]:
         from octop.infra.gateway.process.message_keys import COMPOSER_CTX_KEY  # noqa: PLC0415
 
-        media_backend = media_backend_for_agent(self._agent_manager, agent_id)
+        media_backend = media_backend_for_agent(self._agent_manager, agent_id, user_id)
         source = f"{msg.channel_type}/{msg.channel_id}"
         locale = resolve_user_locale(
             user_repo=self._user_repo,

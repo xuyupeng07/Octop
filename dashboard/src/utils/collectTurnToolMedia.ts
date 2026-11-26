@@ -2,6 +2,7 @@ import type { ChatMessage } from "../pages/Chat/hooks/useChat";
 import type { AssistantTurnSplit } from "../pages/Chat/utils/messageContent";
 import {
   collectToolMediaFromToolData,
+  dedupeFileCards,
   type ToolMediaItem,
 } from "./toolMediaBlocks";
 
@@ -31,7 +32,10 @@ export function collectTurnToolMedia(
     files.push(...batch.files);
   }
 
-  return { images, videos, files };
+  // One file may arrive from several tool messages in a turn (replayed
+  // attachment frame, retried tool result). Dedupe on the resolved workspace
+  // path so the turn shows one card per file.
+  return { images, videos, files: dedupeFileCards(files) };
 }
 
 export function collectMessageToolMedia(

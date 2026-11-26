@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -133,6 +134,23 @@ async def save_local_download(
 
 _download_links = DownloadLinkStore()
 
+_INLINE_HTML_SUFFIXES = (".html", ".htm")
+# Rendered links are served from the Octop origin, so the document must not be
+# able to read the dashboard's localStorage JWT. ``sandbox`` without
+# ``allow-same-origin`` gives it an opaque origin while scripts still run —
+# the same policy as the in-app HTML preview iframe.
+_INLINE_HTML_CSP = "sandbox allow-scripts allow-popups allow-forms"
+
+
+def _inline_media_type(filename: str) -> str:
+    """Media type for an inline (rendered) link, or raise for unsupported files."""
+    if Path(filename).suffix.lower() not in _INLINE_HTML_SUFFIXES:
+        raise OctopError(
+            ErrorCode.ATTACHMENT_UNSUPPORTED_TYPE,
+            "inline links only render HTML files",
+        )
+    return "text/html"
+
 
 class DownloadLinkResponse(BaseModel):
     url: str = Field(description="Relative URL that serves the file without credentials.")
@@ -147,6 +165,10 @@ class DownloadLinkResponse(BaseModel):
 )
 async def create_download_link(
     file: UploadFile = File(...),  # noqa: B008
+    inline: bool = Query(
+        default=False,
+        description="Serve the file inline so a browser tab renders it (HTML files only).",
+    ),
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> DownloadLinkResponse:
@@ -157,7 +179,14 @@ async def create_download_link(
     """
     data = await read_upload_capped(file, max_bytes=server.services.config.max_upload_bytes)
     filename = sanitize_download_filename(file.filename)
-    link = await asyncio.to_thread(_download_links.create, filename, data, owner_id=user.id)
+    media_type = _inline_media_type(filename) if inline else None
+    link = await asyncio.to_thread(
+        _download_links.create,
+        filename,
+        data,
+        owner_id=user.id,
+        media_type=media_type,
+    )
     return DownloadLinkResponse(
         url=f"/api/downloads/link/{link.token}",
         filename=filename,
@@ -178,6 +207,17 @@ async def open_download_link(
     link = await asyncio.to_thread(_download_links.get, token)
     if link is None or server.user_manager.get_by_id(link.owner_id) is None:
         raise OctopError(ErrorCode.NOT_FOUND, "download link expired or not found")
+    if link.media_type is not None:
+        return FileResponse(
+            link.path,
+            media_type=link.media_type,
+            headers={
+                "Content-Disposition": content_disposition(link.filename, disposition="inline"),
+                "Content-Security-Policy": _INLINE_HTML_CSP,
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            },
+        )
     return FileResponse(
         link.path,
         media_type="application/octet-stream",

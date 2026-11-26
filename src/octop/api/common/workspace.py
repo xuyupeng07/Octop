@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import inspect
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from octop_harness.backends.workspace import BackendWorkspace
@@ -28,10 +30,28 @@ def coerce_read_content(content: Any) -> str:
     return text
 
 
-def require_running_agent(server: Any, agent_id: str) -> HarnessAgent:
+def require_running_agent(
+    server: Any, agent_id: str, viewer_user_id: int | None = None
+) -> HarnessAgent:
     """Return the live harness agent or raise not-running / not-found errors."""
     assert server.app_runtime is not None
-    return cast("HarnessAgent", server.app_runtime.agent_registry.get_agent(agent_id))
+    registry = server.app_runtime.agent_registry
+    if viewer_user_id is None:
+        return cast("HarnessAgent", registry.get_agent(agent_id))
+    try:
+        return cast("HarnessAgent", registry.get_agent(agent_id, viewer_user_id))
+    except TypeError:
+        # Older/duck-typed registries only accept agent_id.
+        return cast("HarnessAgent", registry.get_agent(agent_id))
+
+
+def _is_scoped_viewer(registry: Any, agent_id: str, viewer_user_id: int) -> bool:
+    """True only when the registry returns a real ViewerWorkspace."""
+    resolver = getattr(registry, "viewer_scope_for_agent", None)
+    if not callable(resolver):
+        return False
+    scope = resolver(agent_id, viewer_user_id)
+    return scope is not None and isinstance(getattr(scope, "host_dir", None), Path)
 
 
 async def require_running_workspace(
@@ -53,8 +73,17 @@ async def require_running_workspace(
     """
     checker = require_agent_owner_row if owner_only else require_agent_row
     row = checker(agent_id, user=user, as_user=as_user, server=server)
+    viewer_id = as_user if as_user is not None else user.id
+    assert server.app_runtime is not None
+    registry = server.app_runtime.agent_registry
+    ensure = getattr(registry, "ensure_workspace_access", None)
+    if callable(ensure):
+        pending = ensure(agent_id, viewer_id)
+        if inspect.isawaitable(pending):
+            await pending
+    scoped = _is_scoped_viewer(registry, agent_id, viewer_id)
     try:
-        return require_running_agent(server, agent_id).workspace
+        return require_running_agent(server, agent_id, viewer_id if scoped else None).workspace
     except OctopError as exc:
         if exc.code is not ErrorCode.AGENT_NOT_RUNNING:
             raise
@@ -62,7 +91,11 @@ async def require_running_workspace(
         if state != "running":
             raise
         assert server.app_runtime is not None
-        fallback = server.app_runtime.agent_registry.workspace_for_agent(agent_id)
+        fallback = (
+            registry.workspace_for_agent(agent_id, viewer_id)
+            if scoped
+            else registry.workspace_for_agent(agent_id)
+        )
         if fallback is None:
             raise
         return cast("BackendWorkspace", fallback)
@@ -85,7 +118,19 @@ async def require_agent_workspace(
     checker = require_agent_owner_row if owner_only else require_agent_row
     checker(agent_id, user=user, as_user=as_user, server=server)
     assert server.app_runtime is not None
-    workspace = server.app_runtime.agent_registry.workspace_for_agent(agent_id)
+    viewer_id = as_user if as_user is not None else user.id
+    registry = server.app_runtime.agent_registry
+    ensure = getattr(registry, "ensure_workspace_access", None)
+    if callable(ensure):
+        pending = ensure(agent_id, viewer_id)
+        if inspect.isawaitable(pending):
+            await pending
+    scoped = _is_scoped_viewer(registry, agent_id, viewer_id)
+    workspace = (
+        registry.workspace_for_agent(agent_id, viewer_id)
+        if scoped
+        else registry.workspace_for_agent(agent_id)
+    )
     if workspace is None:
         raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
     return cast("BackendWorkspace", workspace)

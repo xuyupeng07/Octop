@@ -16,8 +16,9 @@ import asyncio
 import logging
 import random
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime, time, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 if TYPE_CHECKING:
@@ -289,6 +290,9 @@ class ProactiveCareScheduler:
         care_push_repo: CarePushRepo | None = None,
         is_agent_busy: Callable[[str], bool] | None = None,
         default_timezone: str = _UTC_TZ_NAME,
+        viewer_user_id: int | None = None,
+        config_provider: Callable[[str], ProactiveCareConfig] | None = None,
+        settings_repo: Any | None = None,
     ) -> None:
         self._care_service = care_service
         self._config_repo = config_repo
@@ -299,9 +303,41 @@ class ProactiveCareScheduler:
         self._care_push_repo = care_push_repo
         self._is_agent_busy = is_agent_busy
         self._default_timezone = default_timezone
-        # agent_id -> asyncio.Task
+        self._viewer_user_id = viewer_user_id
+        self._config_provider = config_provider
+        self._settings_repo = settings_repo
+        # agent_id -> asyncio.Task (this scheduler is already user-scoped)
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._viewer_schedulers: dict[int, ProactiveCareScheduler] = {}
         self._suspended = False
+
+    def _config(self, agent_id: str) -> ProactiveCareConfig:
+        if self._config_provider is not None:
+            return self._config_provider(agent_id)
+        return self._config_repo.get(agent_id)
+
+    def for_viewer(self, viewer_user_id: int) -> ProactiveCareScheduler:
+        """Create a scheduler bound to one viewer's private scope."""
+        from octop.infra.proactive.scope_config import load_scope_config  # noqa: PLC0415
+
+        return ProactiveCareScheduler(
+            care_service=self._care_service.for_viewer(int(viewer_user_id)),
+            config_repo=self._config_repo,
+            session_repo=self._session_repo,
+            agent_repo=self._agent_repo,
+            user_repo=self._user_repo,
+            thread_repo=self._thread_repo,
+            care_push_repo=self._care_push_repo,
+            is_agent_busy=self._is_agent_busy,
+            default_timezone=self._default_timezone,
+            viewer_user_id=int(viewer_user_id),
+            config_provider=lambda agent_id: load_scope_config(
+                self._config_repo,
+                agent_id,
+                int(viewer_user_id),
+                settings_repo=self._settings_repo,
+            ),
+        )
 
     def replace_persistence(
         self,
@@ -318,6 +354,40 @@ class ProactiveCareScheduler:
         if thread_repo is not None:
             self._thread_repo = thread_repo
         self._care_service.replace_care_push_repo(care_push_repo)
+
+    def ensure_viewer(self, agent_id: str, viewer_user_id: int) -> ProactiveCareScheduler:
+        """Register and start a viewer's private scheduler on first use."""
+        scoped = self._viewer_schedulers.get(int(viewer_user_id))
+        if scoped is None:
+            scoped = self.for_viewer(int(viewer_user_id))
+            self._viewer_schedulers[int(viewer_user_id)] = scoped
+        scoped.ensure_scheduled(agent_id)
+        return scoped
+
+    async def start_all_scoped(self) -> None:
+        """Resume viewer schedules that have an explicit scope config."""
+        if self._settings_repo is None:
+            return
+        for key, _value in self._settings_repo.list_prefix("proactive_scope:"):
+            parts = key.split(":")
+            if len(parts) != 3:
+                continue
+            _prefix, agent_id, raw_user_id = parts
+            try:
+                user_id = int(raw_user_id)
+            except ValueError:
+                continue
+            if not agent_id or user_id <= 0:
+                continue
+            try:
+                self.ensure_viewer(agent_id, user_id)
+            except Exception:
+                logger.warning(
+                    "ProactiveCareScheduler: failed to resume viewer scope agent=%s user=%s",
+                    agent_id,
+                    user_id,
+                    exc_info=True,
+                )
 
     async def start_all(self) -> None:
         """At system startup, register random scheduling tasks for all agents with enabled=true.
@@ -349,7 +419,7 @@ class ProactiveCareScheduler:
             return
         if self._agent_kind(agent_id) == "managed":
             return
-        cfg = self._config_repo.get(agent_id)
+        cfg = self._config(agent_id)
         if cfg.enabled:
             self._schedule(agent_id)
             logger.info(
@@ -366,7 +436,7 @@ class ProactiveCareScheduler:
             agent_id: The agent ID to reschedule.
         """
         self.cancel(agent_id)
-        cfg = self._config_repo.get(agent_id)
+        cfg = self._config(agent_id)
         if cfg.enabled:
             self._schedule(agent_id)
             logger.info("ProactiveCareScheduler: agent=%s rescheduled (enabled=true)", agent_id)
@@ -395,6 +465,11 @@ class ProactiveCareScheduler:
                 pending.append(task)
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
+        scoped = list(self._viewer_schedulers.values())
+        self._viewer_schedulers.clear()
+        for scheduler in scoped:
+            with suppress(Exception):
+                await scheduler.shutdown()
         logger.info("ProactiveCareScheduler: all scheduled tasks shut down")
 
     def _schedule(self, agent_id: str) -> None:
@@ -436,7 +511,7 @@ class ProactiveCareScheduler:
         # which is how idle and busy defers avoid burning another full interval.
         hold_until: datetime | None = None
         while True:
-            cfg = self._config_repo.get(agent_id)
+            cfg = self._config(agent_id)
             if not cfg.enabled:
                 logger.info(
                     "ProactiveCareScheduler: agent=%s enabled=false, exiting scheduler loop",
@@ -483,7 +558,7 @@ class ProactiveCareScheduler:
                 )
                 await asyncio.sleep(wait_seconds)
 
-            cfg = self._config_repo.get(agent_id)
+            cfg = self._config(agent_id)
             if not cfg.enabled:
                 logger.info(
                     "ProactiveCareScheduler: agent=%s disabled during wait, skipping this push",
@@ -504,7 +579,13 @@ class ProactiveCareScheduler:
                 )
                 continue
 
-            sessions = self._session_repo.list_by_agent(agent_id, limit=10)
+            sessions = self._session_repo.list_by_agent(agent_id, limit=50)
+            if self._viewer_user_id is not None:
+                sessions = [
+                    session
+                    for session in sessions
+                    if int(session.user_id) == int(self._viewer_user_id)
+                ]
             if not sessions:
                 logger.info(
                     "ProactiveCareScheduler: agent=%s has no active session, skipping this push",
@@ -569,7 +650,7 @@ class ProactiveCareScheduler:
         if self._thread_repo is None:
             return None
         try:
-            return self._thread_repo.latest_user_activity(agent_id)
+            return self._thread_repo.latest_user_activity(agent_id, user_id=self._viewer_user_id)
         except Exception:
             logger.warning(
                 "ProactiveCareScheduler: agent=%s failed to read last activity",
@@ -612,7 +693,8 @@ class ProactiveCareScheduler:
         if agent is None or agent.user_id is None:
             return self._default_timezone
 
-        user = self._user_repo.get(agent.user_id)
+        user_id = self._viewer_user_id if self._viewer_user_id is not None else agent.user_id
+        user = self._user_repo.get(user_id)
         if user is None:
             return self._default_timezone
 

@@ -325,14 +325,13 @@ export default function ConversationRecords({
     (thread: OctopThread) => {
       if (!listGate.isActive()) return;
       deleteModal.current?.destroy();
-      deleteModal.current = confirmDeleteConversation(t, async (compact) => {
+      deleteModal.current = confirmDeleteConversation(t, async () => {
         if (!listGate.isActive()) return;
         setDeletingId(thread.thread_id);
         try {
           const deleted = await deleteConversation(
             agentId,
             thread.thread_id,
-            compact,
             t,
             listGate.isActive,
           );

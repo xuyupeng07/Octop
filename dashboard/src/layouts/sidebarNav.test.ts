@@ -6,6 +6,7 @@ import {
   isGroupedNavKey,
 } from "./sidebarNav";
 import type { OctopUser } from "../api/modules/auth";
+import { CLOUD_COLLAB_UI_ENABLED } from "../config/features";
 
 const adminUser = {
   id: 1,
@@ -48,7 +49,13 @@ describe("sidebarNav", () => {
     const keys = buildNavSections(adminUser, { mobileEnabled: true }).flatMap(
       (section) => section.items.map((item) => item.key),
     );
-    expect(new Set(keys)).toEqual(new Set(SIDEBAR_NAV_KEYS));
+    expect(new Set(keys)).toEqual(
+      new Set(
+        SIDEBAR_NAV_KEYS.filter(
+          (key) => CLOUD_COLLAB_UI_ENABLED || key !== "bridge",
+        ),
+      ),
+    );
     const grouped = buildNavSections(adminUser, { mobileEnabled: true }).filter(
       (section) => section.id,
     );

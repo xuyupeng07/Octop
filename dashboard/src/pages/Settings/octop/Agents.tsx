@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { request } from "../../../api/request";
+import { MBTI_UI_ENABLED } from "../../../config/features";
 import { useCardTableView } from "../../../hooks/useCardTableView";
 import { formatAgentError } from "../../../utils/agentError";
 import type { OctopAgent } from "../../../context/AgentContext";
@@ -233,6 +234,7 @@ export default function OctopAgentsPage() {
         title: t("adminAgents.columns.persona"),
         dataIndex: "persona_mbti",
         width: 88,
+        hidden: !MBTI_UI_ENABLED,
         render: (value: string | null) => <Tag>{value || "default"}</Tag>,
       },
       {

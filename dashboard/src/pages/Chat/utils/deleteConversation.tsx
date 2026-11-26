@@ -1,24 +1,11 @@
 import { Button } from "antd";
 import type { TFunction } from "i18next";
-import {
-  octopThreadsApi,
-  type ThreadDeleteResult,
-} from "../../../api/modules/octopThreads";
+import { octopThreadsApi } from "../../../api/modules/octopThreads";
 import { apiErrorMessage, parseApiError } from "../../../utils/apiError";
 import { message as antMessage } from "../../../utils/antdMessage";
 import { modal } from "../../../utils/antdModal";
 
 const MOBILE_BREAKPOINT = 768;
-
-function deleteResultText(
-  t: TFunction,
-  compact: boolean,
-  result: ThreadDeleteResult | undefined,
-): string {
-  if (compact && result?.compacted) return t("chat.deleteSessionCompacted");
-  if (compact) return t("chat.deleteSessionCompactLater");
-  return t("chat.deleteSessionLater");
-}
 
 /**
  * ``true`` when the thread was deleted.
@@ -28,25 +15,22 @@ function deleteResultText(
  */
 export type DeleteConversationResult = boolean | null;
 
-/** Delete one conversation. ``compact`` rebuilds the database before returning. */
+/**
+ * Delete one conversation. The server deletes its rows only, so this returns
+ * without pausing the expert; disk space goes back to idle maintenance.
+ */
 export async function deleteConversation(
   agentId: string,
   threadId: string,
-  compact: boolean,
   t: TFunction,
   isActive: () => boolean = () => true,
 ): Promise<DeleteConversationResult> {
   if (!isActive()) return false;
-  const closeLoading = compact
-    ? antMessage.loading(t("chat.deleteSessionCompacting"), 0)
-    : undefined;
   try {
-    const result = await octopThreadsApi.delete(agentId, threadId, compact);
-    if (typeof closeLoading === "function") closeLoading();
-    if (isActive()) antMessage.success(deleteResultText(t, compact, result));
+    await octopThreadsApi.delete(agentId, threadId);
+    if (isActive()) antMessage.success(t("chat.deleteSessionDone"));
     return true;
   } catch (error) {
-    if (typeof closeLoading === "function") closeLoading();
     if (!isActive()) return false;
     if (parseApiError(error)?.code === "THREAD_TURN_ACTIVE") {
       antMessage.error(t("apiErrors.THREAD_TURN_ACTIVE"));
@@ -57,17 +41,10 @@ export async function deleteConversation(
   }
 }
 
-/**
- * Confirm deleting a conversation.
- *
- * Delete-and-compact shrinks the database file now and pauses the expert.
- * Delete-only leaves that to idle maintenance.
- */
+/** Confirm deleting a conversation. One action, one consequence. */
 export function confirmDeleteConversation(
   t: TFunction,
-  onConfirm: (
-    compact: boolean,
-  ) =>
+  onConfirm: () =>
     | DeleteConversationResult
     | void
     | Promise<DeleteConversationResult | void>,
@@ -76,13 +53,13 @@ export function confirmDeleteConversation(
     typeof window !== "undefined" && window.innerWidth < MOBILE_BREAKPOINT;
   let inflight = false;
   const handle: { destroy?: () => void } = {};
-  const choose = (compact: boolean) => {
+  const confirm = () => {
     if (inflight) return;
     inflight = true;
     // Wait for DELETE. A 409 THREAD_TURN_ACTIVE (`null`) leaves this dialog
     // open; success and other failures close it after the request settles.
     void Promise.resolve()
-      .then(() => onConfirm(compact))
+      .then(() => onConfirm())
       .then((result) => {
         if (result === null) {
           inflight = false;
@@ -98,16 +75,8 @@ export function confirmDeleteConversation(
   const opened = modal.confirm({
     title: t("chat.deleteSessionTitle"),
     icon: null,
-    width: mobile ? Math.min(400, Math.max(280, window.innerWidth - 32)) : 480,
-    content: (
-      <div>
-        <p style={{ marginBottom: 8 }}>{t("chat.deleteSessionBody")}</p>
-        <p style={{ marginBottom: 8 }}>
-          {t("chat.deleteSessionAndCompactHint")}
-        </p>
-        <p style={{ margin: 0 }}>{t("chat.deleteSessionOnlyHint")}</p>
-      </div>
-    ),
+    width: mobile ? Math.min(400, Math.max(280, window.innerWidth - 32)) : 420,
+    content: <p style={{ margin: 0 }}>{t("chat.deleteSessionBody")}</p>,
     footer: (
       <div
         style={{
@@ -121,16 +90,8 @@ export function confirmDeleteConversation(
         <Button style={buttonStyle} onClick={() => handle.destroy?.()}>
           {t("common.cancel")}
         </Button>
-        <Button style={buttonStyle} onClick={() => choose(false)}>
-          {t("chat.deleteSessionOnly")}
-        </Button>
-        <Button
-          danger
-          type="primary"
-          style={buttonStyle}
-          onClick={() => choose(true)}
-        >
-          {t("chat.deleteSessionAndCompact")}
+        <Button danger type="primary" style={buttonStyle} onClick={confirm}>
+          {t("common.delete")}
         </Button>
       </div>
     ),

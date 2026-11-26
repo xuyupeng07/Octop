@@ -3,6 +3,8 @@ import { I18nextProvider } from "react-i18next";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "../i18n";
 import type { OctopAgent } from "../context/AgentContext";
+import type { OctopUser } from "../api/modules/auth";
+import { CurrentUserProvider } from "../hooks/useCurrentUser";
 
 vi.mock("../api/request", () => ({
   request: vi.fn(async (path: string) => {
@@ -200,6 +202,44 @@ describe("AgentProfileDrawer sections", () => {
     expect(subHeader).toContainElement(subId);
     expect(subHeader).not.toContainElement(subDesc);
     expect(subHeader?.nextElementSibling).toBe(subDesc);
+  });
+
+  it("shows only basic info and the read-only skill list to a shared viewer", async () => {
+    const shared = {
+      agent_id: "agent-1",
+      name: "Shared agent",
+      state: "running",
+      is_shared: true,
+      is_owner: false,
+      user_id: 1,
+    } as OctopAgent;
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <CurrentUserProvider
+          user={{ id: 2 } as OctopUser}
+          setUser={() => undefined}
+        >
+          <AgentProfileDrawer open agent={shared} onClose={vi.fn()} />
+        </CurrentUserProvider>
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Demo skill")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("experts.basicInfo")).toBeInTheDocument();
+    expect(screen.getByText("experts.skillFilesTitle")).toBeInTheDocument();
+    expect(screen.getByText("agent-1")).toBeInTheDocument();
+    // Owner-only modules and the skill catalog entry point stay hidden.
+    expect(screen.queryByText("experts.configFiles")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("experts.subagentFilesTitle"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("SOUL.md")).not.toBeInTheDocument();
+    expect(screen.queryByText("Demo subagent")).not.toBeInTheDocument();
+    expect(screen.queryByText("common.viewMore")).not.toBeInTheDocument();
   });
 
   it("shows team members instead of host persona and skills", async () => {

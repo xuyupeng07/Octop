@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -31,6 +33,10 @@ from octop.infra.agents.acp import (
     install_acp_tool_titles,
 )
 from octop.infra.agents.memory.backend import memory_backend_from_agent_config
+from octop.infra.agents.memory.scope_settings import (
+    load_memory_scope,
+    merge_memory_scope,
+)
 from octop.infra.agents.memory.slim import MemorySlimCoordinator
 from octop.infra.agents.providers import HostModelFactory, ProviderStore, sync_providers_to_harness
 from octop.infra.agents.providers.health import ModelHealthRegistry
@@ -72,6 +78,20 @@ from octop.infra.agents.settings.runtime_limits import (
 )
 from octop.infra.agents.settings.runtime_limits import (
     resolve_context_max_tokens as config_context_max_tokens,
+)
+from octop.infra.agents.workspace.account_profile import (
+    capture_workspace_profile,
+    project_account_profile,
+    read_account_profile,
+    write_account_profile,
+)
+from octop.infra.agents.workspace.scopes import (
+    ViewerWorkspace,
+    list_shared_files,
+    list_skill_files,
+    provision_viewer_workspace,
+    resolve_viewer_workspace,
+    shared_workspace_policy,
 )
 from octop.infra.backend.docker_spec import (
     enrich_docker_backend_spec,
@@ -565,6 +585,7 @@ class AgentManager:
         )
         self._harness_manager: HarnessAgentManager | None = None
         self.memory_slim = MemorySlimCoordinator(self)
+        self._viewer_memory_slim: dict[tuple[str, int], MemorySlimCoordinator] = {}
         self._lock = asyncio.Lock()
         # Serialize start/reload per agent so parallel provider reloads cannot
         # double-register the same harness id ("already exists in the registry").
@@ -626,6 +647,18 @@ class AgentManager:
         self._mcp_tool_cache_guard = asyncio.Lock()
         # Sanitized plugin tool name → original label (per agent, rebuilt on reload).
         self._plugin_tool_labels: dict[str, dict[str, str]] = {}
+        # Shared-expert viewer scopes.  Public agent_id remains the only id used
+        # by rows/HTTP/threads; the harness registry gets one runtime per viewer.
+        self._viewer_runtimes: dict[tuple[str, int], str] = {}
+        self._viewer_paths: dict[tuple[str, int], ViewerWorkspace] = {}
+        self._viewer_workspaces: dict[tuple[str, int], Any] = {}
+        self._viewer_scope_locks: dict[tuple[str, int], asyncio.Lock] = {}
+        self._scoped_bootstrap_refresh: set[str] = set()
+        # Last known shared-definition fingerprint per shared expert.  Used to
+        # propagate SOUL/AGENTS/skill edits into existing viewer workspaces.
+        self._shared_definition_revisions: dict[str, str] = {}
+        # thread_id -> runtime key for the viewer that owns it (cancel/HITL/model).
+        self._thread_runtimes: dict[tuple[str, str], str] = {}
 
     def replace_persistence(self, repos: RepoBundle, config: OctopConfig) -> None:
         """Retarget repos/config and rebuild settings stores after control-plane rebind."""
@@ -765,6 +798,10 @@ class AgentManager:
             with suppress(asyncio.CancelledError):
                 await reclaim_task
         await self.memory_slim.close()
+        for coordinator in list(self._viewer_memory_slim.values()):
+            with suppress(Exception):
+                await coordinator.close()
+        self._viewer_memory_slim.clear()
         async with self._lock:
             if self._harness_manager:
                 try:
@@ -1252,7 +1289,14 @@ class AgentManager:
 
         if shared and is_team_agent(existing):
             raise OctopError(ErrorCode.TEAM_NOT_SHAREABLE, "teams cannot be shared")
+        if shared and getattr(existing, "kind", None) == "managed":
+            raise OctopError(
+                ErrorCode.RESOURCE_NOT_ALLOWED,
+                "managed experts cannot be shared with per-user workspaces",
+            )
         self._repos.agent_repo.set_shared(agent_id, shared)
+        if not shared:
+            await self._remove_viewer_runtimes(agent_id)
         row = self._repos.agent_repo.get(agent_id)
         if row is None:
             raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
@@ -1295,6 +1339,7 @@ class AgentManager:
                     affected_teams = self._teams.drop_member(agent_id)
                 except Exception:
                     logger.exception("failed to drop deleted expert %s from team rosters", agent_id)
+            await self._remove_viewer_runtimes(agent_id)
             await asyncio.to_thread(self._quiesce_octop_memory, agent_id)
             await self._harness_manager.aremove_agent(agent_id)  # type: ignore[union-attr]
         self._bootstrap_known.pop(agent_id, None)
@@ -1317,6 +1362,12 @@ class AgentManager:
             )
         except OSError:
             logger.exception("rmtree failed for %s; agent removed from DB anyway", workspace_dir)
+        try:
+            users_root = Path(workspace_dir).expanduser().parent / ".users" / agent_id
+            if users_root.exists():
+                await asyncio.to_thread(shutil.rmtree, users_root, ignore_errors=True)
+        except OSError:
+            logger.exception("rmtree failed for viewer workspaces of %s", agent_id)
         self._repos.agent_repo.delete(agent_id)
         from octop.infra.users.groups import RESOURCE_EXPERT, GroupAccess  # noqa: PLC0415
 
@@ -1372,10 +1423,59 @@ class AgentManager:
             if row is None:
                 raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
             async with self._lifecycle_lock_for(agent_id):
+                await self._remove_viewer_runtimes(agent_id)
                 await asyncio.to_thread(self._quiesce_octop_memory, agent_id)
                 await self._harness_manager.aremove_agent(agent_id)  # type: ignore[union-attr]
                 self._bootstrap_known.pop(agent_id, None)
                 self._repos.agent_repo.set_state(agent_id, "stopped", error=None)
+
+    async def _remove_viewer_runtimes(self, agent_id: str) -> None:
+        """Unload every private viewer runtime for one shared expert."""
+        runtime_keys = [key for key in self._viewer_runtimes if key[0] == agent_id]
+        for scope_key in runtime_keys:
+            runtime_key = self._viewer_runtimes.pop(scope_key, None)
+            if runtime_key is None:
+                continue
+            with suppress(Exception):
+                await asyncio.to_thread(self._quiesce_octop_memory, runtime_key)
+            with suppress(Exception):
+                await self._harness_manager.aremove_agent(runtime_key)  # type: ignore[union-attr]
+            self._viewer_workspaces.pop(scope_key, None)
+        for path_key in [key for key in self._viewer_paths if key[0] == agent_id]:
+            self._viewer_paths.pop(path_key, None)
+        for lock_key in [key for key in self._viewer_scope_locks if key[0] == agent_id]:
+            self._viewer_scope_locks.pop(lock_key, None)
+        for thread_key in [key for key in self._thread_runtimes if key[0] == agent_id]:
+            self._thread_runtimes.pop(thread_key, None)
+        self._scoped_bootstrap_refresh = {
+            runtime_key
+            for runtime_key in self._scoped_bootstrap_refresh
+            if not runtime_key.startswith(f"{agent_id}__u")
+        }
+
+    def memory_slim_for(self, agent_id: str, user_id: int | None) -> MemorySlimCoordinator:
+        """Owner coordinator for owner, private coordinator for a viewer scope."""
+        row = self.get_row(agent_id)
+        if row is None or user_id is None:
+            return self.memory_slim
+        if row.user_id is not None and int(row.user_id) == int(user_id):
+            return self.memory_slim
+        key = (agent_id, int(user_id))
+        coordinator = self._viewer_memory_slim.get(key)
+        if coordinator is None:
+            coordinator = MemorySlimCoordinator(self, viewer_user_id=int(user_id))
+            self._viewer_memory_slim[key] = coordinator
+        return coordinator
+
+    def _drop_viewer_memory_slim(self, agent_id: str, user_id: int | None = None) -> None:
+        keys = [key for key in self._viewer_memory_slim if key[0] == agent_id]
+        if user_id is not None:
+            keys = [key for key in keys if key[1] == int(user_id)]
+        for key in keys:
+            coordinator = self._viewer_memory_slim.pop(key, None)
+            if coordinator is not None:
+                with suppress(Exception):
+                    asyncio.create_task(coordinator.close())
 
     def _quiesce_octop_memory(self, agent_id: str) -> None:
         """Stop memory GC before the harness closes the SQLite backend.
@@ -1403,16 +1503,24 @@ class AgentManager:
         self._wait_memory_maintenance_idle(mw)
 
     async def restore_memory_store(
-        self, agent_id: str, memory: Any, operation: Callable[[], dict[str, Any]], *, locale: str
+        self,
+        agent_id: str,
+        memory: Any,
+        operation: Callable[[], dict[str, Any]],
+        *,
+        locale: str,
+        viewer_user_id: int | None = None,
     ) -> dict[str, Any]:
-        """Drain and recreate only this expert; caller owns its turn reservation."""
+        """Drain and recreate one owner/viewer runtime; caller owns its turn reservation."""
         from octop_harness.memory.store import shared_memory_store
 
         from octop.i18n import tr
 
         assert self._harness_manager is not None
+        scope = self.viewer_scope_for_agent(agent_id, viewer_user_id)
+        runtime_key = scope.runtime_key if scope is not None else agent_id
         async with self._lifecycle_lock_for(agent_id):
-            agent = self.get_agent(agent_id)
+            agent = self.get_agent(agent_id, viewer_user_id)
             runtime = agent._memory_runtime
             if runtime.memory is not memory:
                 raise ValueError(tr("memory_storage.restore_changed", locale))
@@ -1436,9 +1544,12 @@ class AgentManager:
                 row = self.get_row(agent_id)
                 if row is None:
                     raise ValueError(tr("memory_storage.restore_changed", locale))
-                cfg, metadata, tags, user_display = self._agent_runtime_bundle(row)
+                scoped_row = replace(row, user_id=scope.user_id) if scope is not None else row
+                cfg, metadata, tags, user_display = self._agent_runtime_bundle(
+                    scoped_row, scope=scope
+                )
                 removed = True
-                await self._harness_manager.aremove_agent(agent_id)
+                await self._harness_manager.aremove_agent(runtime_key)
                 if runtime.memory is not None or (
                     key is not None and shared_memory_store().peek(key) is not None
                 ):
@@ -1456,19 +1567,28 @@ class AgentManager:
                             assert row is not None
                             entry = await self._harness_manager.acreate_agent(
                                 cfg,
-                                agent_id=agent_id,
+                                agent_id=runtime_key,
                                 metadata=metadata,
                                 tags=tags,
                                 init_workspace=False,
                             )
                             await self._post_start_agent(
-                                row, entry.agent, cfg, user_display=user_display
+                                scoped_row,
+                                entry.agent,
+                                cfg,
+                                user_display=user_display,
+                                runtime_key=runtime_key if scope is not None else None,
+                                viewer_user_id=scope.user_id if scope is not None else None,
                             )
-                            self._repos.agent_repo.set_state(agent_id, "running", error=None)
+                            if scope is None:
+                                self._repos.agent_repo.set_state(agent_id, "running", error=None)
+                            else:
+                                self._viewer_runtimes[(agent_id, scope.user_id)] = runtime_key
                         except Exception as exc:
-                            self._repos.agent_repo.set_state(
-                                agent_id, "failed", error=format_agent_start_error(exc)
-                            )
+                            if scope is None:
+                                self._repos.agent_repo.set_state(
+                                    agent_id, "failed", error=format_agent_start_error(exc)
+                                )
                             raise ValueError(
                                 tr("memory_storage.restore_reload_failed", locale)
                             ) from exc
@@ -1501,16 +1621,193 @@ class AgentManager:
         """Look up an agent row by its public agent_id (ULID). Returns None if absent."""
         return self._repos.agent_repo.get(agent_id)
 
-    def workspace_for_agent(self, agent_id: str) -> Any | None:
-        """Return the agent's :class:`BackendWorkspace`.
+    def _is_shared_viewer(self, row: AgentRow, viewer_user_id: int | None) -> bool:
+        """True when *viewer_user_id* must use a private workspace scope."""
+        return (
+            viewer_user_id is not None
+            and int(getattr(row, "is_shared", 0) or 0) == 1
+            and (row.user_id is None or int(row.user_id) != int(viewer_user_id))
+        )
 
-        Reuses the live harness agent's workspace when the agent is running;
-        only falls back to building a fresh backend from the row's spec when
-        no live handle exists (agent stopped, failed, or harness not booted).
+    def viewer_scope_for_agent(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None,
+    ) -> ViewerWorkspace | None:
+        """Resolve the private workspace for a shared-expert viewer.
+
+        ``None`` means the caller is the owner (or the agent is private), so the
+        primary workspace applies.
+        """
+        row = self.get_row(agent_id)
+        if row is None or not self._is_shared_viewer(row, viewer_user_id):
+            return None
+        if getattr(row, "kind", None) == "managed":
+            raise OctopError(
+                ErrorCode.RESOURCE_NOT_ALLOWED,
+                "managed experts cannot be used with per-user workspaces",
+            )
+        key = (agent_id, int(viewer_user_id))  # type: ignore[arg-type]
+        cached = self._viewer_paths.get(key)
+        if cached is not None:
+            return cached
+        cfg = self.get_config(agent_id)
+        owner_host = self.resolve_workspace_dir(agent_id)
+        scope = resolve_viewer_workspace(
+            agent_id=agent_id,
+            user_id=int(viewer_user_id),  # type: ignore[arg-type]
+            owner_host_dir=owner_host,
+            owner_raw_workspace=cfg.get("workspace_dir"),
+            cfg=cfg,
+        )
+        self._viewer_paths[key] = scope
+        return scope
+
+    def _ensure_skill_root_alias(self, workspace_dir: Path) -> None:
+        """Keep root ``skills/`` visible at the canonical ``.octop/skills`` path.
+
+        Expert-owned skills may live in ``<workspace>/skills``.  The harness
+        catalog canonicalizes ``skills`` to ``.octop/skills`` for directory
+        listing, so an empty canonical dir makes the UI/runtime see zero
+        skills.  A relative symlink keeps the root layout while making the
+        canonical path real.
+        """
+        root = Path(workspace_dir) / "skills"
+        canonical = Path(workspace_dir) / ".octop" / "skills"
+        try:
+            if not root.is_dir() or canonical.is_symlink():
+                return
+            if canonical.exists():
+                if not canonical.is_dir():
+                    return
+                try:
+                    if any(canonical.iterdir()):
+                        return
+                    canonical.rmdir()
+                except OSError:
+                    return
+            canonical.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink("../skills", canonical, target_is_directory=True)
+            logger.info(
+                "linked canonical skill root %s -> %s",
+                canonical,
+                root,
+            )
+        except OSError:
+            logger.warning(
+                "could not link canonical skill root %s -> %s",
+                canonical,
+                root,
+                exc_info=True,
+            )
+
+    @staticmethod
+    def _workspace_is_local(workspace: Any) -> bool:
+        """True when BackendWorkspace is backed by the host filesystem."""
+        try:
+            from deepagents.backends.filesystem import FilesystemBackend  # noqa: PLC0415
+            from deepagents.backends.local_shell import LocalShellBackend  # noqa: PLC0415
+
+            return isinstance(workspace.backend, (FilesystemBackend, LocalShellBackend))
+        except Exception:  # pragma: no cover - adapter backends
+            return False
+
+    def _viewer_backend_workspace(self, row: AgentRow, scope: ViewerWorkspace) -> Any:
+        cfg = dict(self.get_config(row.agent_id))
+        cfg["workspace_dir"] = scope.harness_dir
+        scoped_row = replace(row, user_id=scope.user_id)
+        return self._backend_workspace_for_row(
+            scoped_row,
+            cfg=cfg,
+            workspace_dir=scope.host_dir,
+        )
+
+    async def refresh_viewer_runtime(self, agent_id: str, viewer_user_id: int) -> None:
+        """Drop one viewer runtime after a per-scope settings change."""
+        key = (agent_id, int(viewer_user_id))
+        runtime_key = self._viewer_runtimes.pop(key, None)
+        if runtime_key is not None:
+            with suppress(Exception):
+                await asyncio.to_thread(self._quiesce_octop_memory, runtime_key)
+            with suppress(Exception):
+                await self._harness_manager.aremove_agent(runtime_key)  # type: ignore[union-attr]
+        self._viewer_workspaces.pop(key, None)
+        for thread_key in [k for k in self._thread_runtimes if k[0] == agent_id]:
+            if self._thread_runtimes.get(thread_key) == runtime_key:
+                self._thread_runtimes.pop(thread_key, None)
+
+    async def refresh_shared_workspaces(self, agent_id: str) -> None:
+        """Drop live viewer runtimes so the next use syncs a changed share policy."""
+        await self._remove_viewer_runtimes(agent_id)
+
+    async def ensure_workspace_access(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None,
+    ) -> Any | None:
+        """Provision (and return) the workspace for one viewer.
+
+        Idempotent; safe to call from the file API before the viewer has ever
+        chatted.  The owner path is returned unchanged.
         """
         row = self.get_row(agent_id)
         if row is None:
             return None
+        scope = self.viewer_scope_for_agent(agent_id, viewer_user_id)
+        if scope is None:
+            return self.workspace_for_agent(agent_id)
+        key = (agent_id, int(viewer_user_id))  # type: ignore[arg-type]
+        lock = self._viewer_scope_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._viewer_scope_locks[key] = lock
+        async with lock:
+            target = self._viewer_backend_workspace(row, scope)
+            source = self.workspace_for_agent(agent_id)
+            if source is not None:
+                policy = shared_workspace_policy(self.get_config(agent_id))
+                source_host = (
+                    self.resolve_workspace_dir(agent_id)
+                    if self._workspace_is_local(source)
+                    else None
+                )
+                target_host = scope.host_dir if self._workspace_is_local(target) else None
+                await provision_viewer_workspace(
+                    source,
+                    target,
+                    policy=policy,
+                    source_host_dir=source_host,
+                    target_host_dir=target_host,
+                )
+            self._viewer_workspaces[key] = target
+            return target
+
+    def workspace_for_agent(self, agent_id: str, viewer_user_id: int | None = None) -> Any | None:
+        """Return the agent's :class:`BackendWorkspace` for *viewer_user_id*.
+
+        Reuses the live harness agent's workspace when the agent is running;
+        only falls back to building a fresh backend from the row's spec when
+        no live handle exists (agent stopped, failed, or harness not booted).
+
+        For a shared expert, a non-owner viewer gets their private scope.  The
+        scope may not be provisioned yet; callers that need content should call
+        :meth:`ensure_workspace_access` first.
+        """
+        row = self.get_row(agent_id)
+        if row is None:
+            return None
+        scope = self.viewer_scope_for_agent(agent_id, viewer_user_id)
+        if scope is not None:
+            key = (agent_id, int(viewer_user_id))  # type: ignore[arg-type]
+            if self._harness_manager is not None:
+                try:
+                    return self._harness_manager.get_agent(scope.runtime_key).agent.workspace
+                except KeyError:
+                    pass
+            cached = self._viewer_workspaces.get(key)
+            if cached is not None:
+                return cached
+            return self._viewer_backend_workspace(row, scope)
         if self._harness_manager is not None:
             try:
                 return self._harness_manager.get_agent(agent_id).agent.workspace
@@ -1518,12 +1815,278 @@ class AgentManager:
                 pass
         return self._backend_workspace_for_row(row)
 
-    async def save_manual_memory_document(self, agent_id: str, filename: str, content: str) -> None:
-        """Serialize owner edits with document review and lifecycle changes."""
+    async def shared_definition_revision(self, agent_id: str) -> str:
+        """Fingerprint the definition files a viewer would receive."""
+        source = self.workspace_for_agent(agent_id)
+        if source is None:
+            return ""
+        try:
+            policy = shared_workspace_policy(self.get_config(agent_id))
+            files = await list_shared_files(source, policy)
+            # Expert-owned skills are not copied; their fingerprint still
+            # forces viewer runtimes to rebuild when the owner edits them.
+            skills = await list_skill_files(source)
+        except Exception:
+            logger.warning(
+                "shared definition scan failed for agent=%s",
+                agent_id,
+                exc_info=True,
+            )
+            return ""
+        payload = json.dumps(
+            {"files": files, "skills": skills},
+            ensure_ascii=False,
+            sort_keys=True,
+        ).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()
+
+    async def refresh_shared_definition(self, agent_id: str) -> None:
+        """Propagate an owner definition edit into existing viewer workspaces.
+
+        Invariant: private viewer data is never touched; only the shared
+        definition files are synced.  Live viewer runtimes are rebuilt so the
+        harness re-reads SOUL/AGENTS/skills; workspaces are reused, not
+        recreated.
+        """
+        row = self.get_row(agent_id)
+        if row is None or int(getattr(row, "is_shared", 0) or 0) != 1:
+            return
+        revision = await self.shared_definition_revision(agent_id)
+        if self._shared_definition_revisions.get(agent_id) == revision:
+            return
+        logger.info(
+            "Shared definition changed for agent=%s; syncing viewer workspaces",
+            agent_id,
+        )
+        scopes = [key for key in self._viewer_paths if key[0] == agent_id]
+        for _agent_id, viewer_user_id in scopes:
+            try:
+                await self.ensure_workspace_access(agent_id, viewer_user_id)
+            except Exception:
+                logger.warning(
+                    "shared definition sync failed for agent=%s user=%s",
+                    agent_id,
+                    viewer_user_id,
+                    exc_info=True,
+                )
+        await self._remove_viewer_runtimes(agent_id)
+        self._shared_definition_revisions[agent_id] = revision
+
+    async def ensure_viewer_runtime(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None,
+    ) -> str:
+        """Ensure one viewer's private harness runtime; return its registry key."""
+        row = self.get_row(agent_id)
+        if row is None:
+            raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
+        scope = self.viewer_scope_for_agent(agent_id, viewer_user_id)
+        if scope is None:
+            return agent_id
+        if self._harness_manager is None:
+            raise self._unavailable_error(agent_id)
+        await self.refresh_shared_definition(agent_id)
+        try:
+            self._harness_manager.get_agent(scope.runtime_key)
+            self._viewer_runtimes[(agent_id, int(viewer_user_id))] = scope.runtime_key  # type: ignore[arg-type]
+            return scope.runtime_key
+        except KeyError:
+            pass
+        key = (agent_id, int(viewer_user_id))  # type: ignore[arg-type]
+        lock = self._viewer_scope_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._viewer_scope_locks[key] = lock
+        # Provision before taking the creation lock: ensure_workspace_access()
+        # uses the same per-scope lock and asyncio.Lock is not reentrant.
+        self._ensure_skill_root_alias(scope.owner_host_dir)
+        await self.ensure_workspace_access(agent_id, viewer_user_id)
+        async with lock:
+            try:
+                self._harness_manager.get_agent(scope.runtime_key)
+                return scope.runtime_key
+            except KeyError:
+                pass
+            scoped_row = replace(row, user_id=int(viewer_user_id))  # type: ignore[arg-type]
+            try:
+                cfg, metadata, tags, user_display = self._agent_runtime_bundle(
+                    scoped_row,
+                    scope=scope,
+                )
+                entry = await self._harness_manager.acreate_agent(
+                    cfg,
+                    agent_id=scope.runtime_key,
+                    metadata=metadata,
+                    tags=tags,
+                    init_workspace=True,
+                )
+                await self._post_start_agent(
+                    scoped_row,
+                    entry.agent,
+                    cfg,
+                    user_display=user_display,
+                    runtime_key=scope.runtime_key,
+                    viewer_user_id=scope.user_id,
+                )
+                # Project the account-level profile before the first turn and
+                # rebuild the graph so its memory middleware starts from it.
+                with suppress(Exception):
+                    await project_account_profile(
+                        entry.agent.workspace,
+                        users_dir=self._paths.users_dir,
+                        user_id=scope.user_id,
+                    )
+                    entry.agent._init_graph()
+            except Exception as exc:
+                logger.exception(
+                    "Failed to start viewer workspace agent=%s user=%s",
+                    agent_id,
+                    viewer_user_id,
+                )
+                with suppress(Exception):
+                    await self._harness_manager.aremove_agent(scope.runtime_key)
+                raise OctopError(
+                    ErrorCode.AGENT_FAILED,
+                    format_agent_start_error(exc),
+                ) from exc
+            self._viewer_runtimes[key] = scope.runtime_key
+            if self._proactive_scheduler is not None:
+                self._proactive_scheduler.ensure_viewer(agent_id, scope.user_id)
+            logger.info(
+                "Shared expert viewer started agent=%s user=%s workspace=%s",
+                agent_id,
+                viewer_user_id,
+                scope.host_dir,
+            )
+            return scope.runtime_key
+
+    def _profile_user_id(self, agent_id: str, viewer_user_id: int | None) -> int | None:
+        row = self.get_row(agent_id)
+        if row is None:
+            return None
+        if viewer_user_id is not None:
+            return int(viewer_user_id)
+        return int(row.user_id) if row.user_id is not None else None
+
+    def read_account_profile(self, agent_id: str, viewer_user_id: int | None) -> str | None:
+        user_id = self._profile_user_id(agent_id, viewer_user_id)
+        if user_id is None:
+            return None
+        return read_account_profile(self._paths.users_dir, user_id)
+
+    async def save_account_profile(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None,
+        content: str,
+    ) -> None:
+        user_id = self._profile_user_id(agent_id, viewer_user_id)
+        if user_id is None:
+            raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
+        write_account_profile(self._paths.users_dir, user_id, content)
+        workspace = self.workspace_for_agent(agent_id, viewer_user_id)
+        if workspace is not None:
+            await workspace.aupload_bytes("USER.md", content.encode("utf-8"))
+
+    async def sync_account_profile(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None,
+    ) -> str | None:
+        """Project the account-level USER.md into this agent workspace."""
+        user_id = self._profile_user_id(agent_id, viewer_user_id)
+        if user_id is None:
+            return None
+        workspace = await self.ensure_workspace_access(agent_id, viewer_user_id)
+        if workspace is None:
+            return None
+        return await project_account_profile(
+            workspace,
+            users_dir=self._paths.users_dir,
+            user_id=user_id,
+        )
+
+    async def capture_account_profile(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None,
+    ) -> str | None:
+        """Capture the agent's USER.md edits into the account-level file."""
+        user_id = self._profile_user_id(agent_id, viewer_user_id)
+        if user_id is None:
+            return None
+        workspace = self.workspace_for_agent(agent_id, viewer_user_id)
+        if workspace is None:
+            return None
+        return await capture_workspace_profile(
+            workspace,
+            users_dir=self._paths.users_dir,
+            user_id=user_id,
+        )
+
+    async def _refresh_thread_memory(
+        self,
+        runtime_key: str,
+        thread_id: str,
+    ) -> None:
+        """Replace the thread memory snapshot before the next model call.
+
+        DeepAgents loads USER.md/MEMORY.md once per thread.  Updating the files
+        alone would only affect a *new* session.  Writing ``memory_contents``
+        into the existing checkpoint makes the next turn see the fresh files.
+        """
+        if not thread_id or self._harness_manager is None:
+            return
+        try:
+            agent = self._harness_manager.get_agent(runtime_key).agent
+        except (KeyError, AttributeError):
+            return
+        workspace = getattr(agent, "workspace", None)
+        graph = getattr(agent, "graph", None)
+        if workspace is None or graph is None:
+            return
+        names = ("AGENTS.md", "MEMORY.md", "USER.md", "SOUL.md")
+        sources = workspace.memory_paths(names, include_missing=True)
+        contents: dict[str, str] = {}
+        for name, source in zip(names, sources, strict=True):
+            data = await workspace.adownload_bytes(name)
+            if data is not None:
+                contents[source] = data.decode("utf-8")
+        if not contents:
+            return
+        with suppress(Exception):
+            await graph.aupdate_state(
+                {"configurable": {"thread_id": thread_id}},
+                {"memory_contents": contents},
+            )
+
+    def _runtime_key_for_thread(self, agent_id: str, thread_id: str) -> str:
+        key = getattr(self, "_thread_runtimes", {}).get((agent_id, thread_id))
+        if key:
+            return str(key)
+        repos = getattr(self, "_repos", None)
+        thread_repo = getattr(repos, "thread_repo", None) if repos is not None else None
+        thread = thread_repo.get(thread_id) if thread_repo is not None else None
+        user_id = getattr(thread, "user_id", None) if thread is not None else None
+        scope = self.viewer_scope_for_agent(agent_id, user_id)
+        if scope is not None:
+            return scope.runtime_key
+        return agent_id
+
+    async def save_manual_memory_document(
+        self,
+        agent_id: str,
+        filename: str,
+        content: str,
+        *,
+        viewer_user_id: int | None = None,
+    ) -> None:
+        """Serialize memory document edits with lifecycle changes."""
         if filename not in {"USER.md", "MEMORY.md"}:
             raise ValueError("Unsupported manual memory document")
         async with self._lifecycle_lock_for(agent_id):
-            workspace = await asyncio.to_thread(self.workspace_for_agent, agent_id)
+            workspace = await asyncio.to_thread(self.workspace_for_agent, agent_id, viewer_user_id)
             if workspace is None:
                 raise self._unavailable_error(agent_id)
             await workspace.awrite_text(filename, content, force=True)
@@ -1644,6 +2207,10 @@ class AgentManager:
                     kwargs[key] = value
         kwargs.update(extra)
         self._repos.agent_repo.update_config(agent_id, **kwargs)
+        # A workspace/backend change invalidates the derived viewer scopes.
+        for scope_key in [key for key in self._viewer_paths if key[0] == agent_id]:
+            self._viewer_paths.pop(scope_key, None)
+            self._viewer_workspaces.pop(scope_key, None)
 
     def resolve_workspace_dir(self, agent_id: str, *, persist_if_missing: bool = True) -> Path:
         """On-disk workspace for Octop host FS ops (delete, memory path, …).
@@ -1737,8 +2304,12 @@ class AgentManager:
     # Runtime access — live HarnessAgent handle
     # ------------------------------------------------------------------
 
-    def get_agent(self, agent_id: str) -> HarnessAgent:
+    def get_agent(self, agent_id: str, viewer_user_id: int | None = None) -> HarnessAgent:
         """Return the live HarnessAgent for agent_id (ULID).
+
+        For a shared expert, pass ``viewer_user_id`` to get that viewer's
+        private runtime.  The runtime must already be started via
+        :meth:`ensure_viewer_runtime` / :meth:`ensure_workspace_access`.
 
         Raises:
             AGENT_NOT_FOUND — no such agent row
@@ -1747,8 +2318,10 @@ class AgentManager:
         """
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
+        scope = self.viewer_scope_for_agent(agent_id, viewer_user_id)
+        runtime_key = scope.runtime_key if scope is not None else agent_id
         try:
-            return self._harness_manager.get_agent(agent_id).agent
+            return self._harness_manager.get_agent(runtime_key).agent
         except KeyError:
             raise self._unavailable_error(agent_id) from None
 
@@ -1784,11 +2357,20 @@ class AgentManager:
         uses that so the request itself does not vacuum.
         """
         row = self.get_row(agent_id)
+        thread = self._repos.thread_repo.get(thread_id) if thread_id else None
+        viewer_id = getattr(thread, "user_id", None) if thread is not None else None
+        scope = self.viewer_scope_for_agent(agent_id, viewer_id)
+        runtime_key = scope.runtime_key if scope is not None else agent_id
         harness = None
         try:
-            harness = self.get_agent(agent_id)
-        except OctopError as exc:
-            if exc.code == ErrorCode.AGENT_NOT_FOUND or row is None:
+            if self._harness_manager is not None:
+                harness = self._harness_manager.get_agent(runtime_key).agent
+            else:
+                harness = self.get_agent(agent_id)
+        except (KeyError, OctopError) as exc:
+            if isinstance(exc, OctopError) and (
+                exc.code == ErrorCode.AGENT_NOT_FOUND or row is None
+            ):
                 raise
             harness = None
         live_error: Exception | None = None
@@ -1809,9 +2391,19 @@ class AgentManager:
                 ) from live_error
             return
         try:
-            await asyncio.to_thread(
-                self._delete_thread_from_store, agent_id, thread_id, row, reclaim
-            )
+            if scope is not None:
+                await asyncio.to_thread(
+                    self._delete_thread_from_store_scoped,
+                    agent_id,
+                    thread_id,
+                    row,
+                    scope,
+                    reclaim,
+                )
+            else:
+                await asyncio.to_thread(
+                    self._delete_thread_from_store, agent_id, thread_id, row, reclaim
+                )
         except OctopError:
             if live_error is not None:
                 raise OctopError(
@@ -1819,6 +2411,32 @@ class AgentManager:
                     f"could not delete conversation data for thread {thread_id!r}",
                 ) from live_error
             raise
+
+    def _delete_thread_from_store_scoped(
+        self,
+        agent_id: str,
+        thread_id: str,
+        row: Any,
+        scope: ViewerWorkspace,
+        reclaim: bool = True,
+    ) -> None:
+        """Delete a viewer thread from the viewer's private memory store."""
+        from octop.infra.agents.memory.thread_cleanup import (  # noqa: PLC0415
+            delete_thread_from_agent_stores,
+        )
+
+        cfg = dict(self.get_config(agent_id))
+        cfg["workspace_dir"] = scope.harness_dir
+        delete_thread_from_agent_stores(
+            # The memory namespace is per viewer (see _build_harness_config).
+            agent_id=scope.runtime_key,
+            thread_id=thread_id,
+            cfg=cfg,
+            octop_config=self._config,
+            workspace_dir=scope.host_dir,
+            paths=self._paths,
+            reclaim=reclaim,
+        )
 
     def _delete_thread_from_store(
         self, agent_id: str, thread_id: str, row: Any, reclaim: bool = True
@@ -2085,31 +2703,79 @@ class AgentManager:
         finally:
             self._end_invocation(agent_id)
 
+    @staticmethod
+    def _request_user_id(request: dict[str, Any]) -> int | None:
+        raw = request.get("user")
+        if isinstance(raw, bool) or not isinstance(raw, int | str):
+            return None
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            return None
+        return value if value > 0 else None
+
+    async def _ensure_runtime_for_thread(self, agent_id: str, thread_id: str) -> str:
+        thread = None
+        repos = getattr(self, "_repos", None)
+        thread_repo = getattr(repos, "thread_repo", None) if repos is not None else None
+        if thread_repo is not None and thread_id:
+            thread = thread_repo.get(thread_id)
+        user_id = getattr(thread, "user_id", None) if thread is not None else None
+        if user_id is not None:
+            return await self.ensure_viewer_runtime(agent_id, int(user_id))
+        return str(getattr(self, "_thread_runtimes", {}).get((agent_id, thread_id), agent_id))
+
     async def stream(self, agent_id: str, request: dict[str, Any]) -> AsyncIterator[Any]:
         """Stream harness chunks (Langfuse tracing handled inside octop-harness)."""
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
 
         thread_id = str(request.get("thread_id") or "")
-        async with (
-            self._thread_execution_lock(agent_id, thread_id),
-            self._track_invocation(agent_id),
-        ):
-            self._apply_pending_bootstrap_graph_refresh(agent_id)
-            req = self._prepare_stream_request(agent_id, request)
-            await attach_managed_turn(self, agent_id, req)
-            with (
-                hitl_thread_scope(thread_id_from_request(req)),
-                turn_model_scope(self._stream_model_label(agent_id, req, thread_id)),
-                self._turn_model_access_from_request(req),
+        viewer_id = self._request_user_id(request)
+        runtime_key = (
+            await self.ensure_viewer_runtime(agent_id, viewer_id)
+            if viewer_id is not None
+            else agent_id
+        )
+        if thread_id:
+            self._thread_runtimes[(agent_id, thread_id)] = runtime_key
+        try:
+            async with (
+                self._thread_execution_lock(agent_id, thread_id),
+                self._track_invocation(agent_id),
             ):
-                chunk_stream = self._harness_manager.stream(agent_id, cast(Any, req))
-                try:
-                    async for chunk in chunk_stream:
-                        yield chunk
-                finally:
-                    await close_event_stream(chunk_stream)
-            self._apply_pending_bootstrap_graph_refresh(agent_id)
+                if runtime_key == agent_id:
+                    self._apply_pending_bootstrap_graph_refresh(agent_id)
+                if runtime_key in self._scoped_bootstrap_refresh:
+                    self._scoped_bootstrap_refresh.discard(runtime_key)
+                    with suppress(Exception):
+                        assert self._harness_manager is not None
+                        self._harness_manager.get_agent(runtime_key).agent._init_graph()
+                # Account USER.md is canonical; project it before the turn and
+                # refresh the thread's memory snapshot so an edit made in the
+                # previous turn is visible now, not only in a new session.
+                with suppress(Exception):
+                    await self.sync_account_profile(agent_id, viewer_id)
+                with suppress(Exception):
+                    await self._refresh_thread_memory(runtime_key, thread_id)
+                req = self._prepare_stream_request(agent_id, request)
+                await attach_managed_turn(self, agent_id, req)
+                with (
+                    hitl_thread_scope(thread_id_from_request(req)),
+                    turn_model_scope(self._stream_model_label(agent_id, req, thread_id)),
+                    self._turn_model_access_from_request(req),
+                ):
+                    chunk_stream = self._harness_manager.stream(runtime_key, cast(Any, req))
+                    try:
+                        async for chunk in chunk_stream:
+                            yield chunk
+                    finally:
+                        await close_event_stream(chunk_stream)
+                if runtime_key == agent_id:
+                    self._apply_pending_bootstrap_graph_refresh(agent_id)
+        finally:
+            with suppress(Exception):
+                await self.capture_account_profile(agent_id, viewer_id)
 
     def _turn_model_access_from_request(self, request: dict[str, Any]) -> Any:
         raw = request.get("user")
@@ -2149,18 +2815,28 @@ class AgentManager:
         """Non-streaming harness invocation (one-shot agent call)."""
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
+        viewer_id = self._request_user_id(request)
+        runtime_key = (
+            await self.ensure_viewer_runtime(agent_id, viewer_id)
+            if viewer_id is not None
+            else agent_id
+        )
         async with self._track_invocation(agent_id):
-            self._apply_pending_bootstrap_graph_refresh(agent_id)
+            if runtime_key == agent_id:
+                self._apply_pending_bootstrap_graph_refresh(agent_id)
             req = self._prepare_stream_request(agent_id, request)
             thread_id = str(req.get("thread_id") or thread_id_from_request(req) or "")
+            if thread_id:
+                self._thread_runtimes[(agent_id, thread_id)] = runtime_key
             await attach_managed_turn(self, agent_id, req)
             with (
                 hitl_thread_scope(thread_id_from_request(req)),
                 turn_model_scope(self._stream_model_label(agent_id, req, thread_id)),
                 self._turn_model_access_from_request(req),
             ):
-                result = await self._harness_manager.call(agent_id, cast(Any, req))
-            self._apply_pending_bootstrap_graph_refresh(agent_id)
+                result = await self._harness_manager.call(runtime_key, cast(Any, req))
+            if runtime_key == agent_id:
+                self._apply_pending_bootstrap_graph_refresh(agent_id)
         if not isinstance(result, dict):
             return {"result": result}
         return result
@@ -2174,41 +2850,58 @@ class AgentManager:
         """Resume a paused HITL interrupt for *thread_id*."""
         if self._harness_manager is None:
             raise self._unavailable_error(agent_id)
+        runtime_key = await self._ensure_runtime_for_thread(agent_id, thread_id)
         async with (
             self._thread_execution_lock(agent_id, thread_id),
             self._track_invocation(agent_id),
         ):
-            self._apply_pending_bootstrap_graph_refresh(agent_id)
+            if runtime_key == agent_id:
+                self._apply_pending_bootstrap_graph_refresh(agent_id)
             with (
                 hitl_thread_scope(thread_id),
                 turn_model_scope(self._stream_model_label(agent_id, {}, thread_id)),
                 self._turn_model_access_for_thread(thread_id),
             ):
-                chunk_stream = self._harness_manager.resume_hitl(agent_id, thread_id, decisions)
+                chunk_stream = self._harness_manager.resume_hitl(runtime_key, thread_id, decisions)
                 try:
                     async for chunk in chunk_stream:
                         yield chunk
                 finally:
                     await close_event_stream(chunk_stream)
-            self._apply_pending_bootstrap_graph_refresh(agent_id)
+            if runtime_key == agent_id:
+                self._apply_pending_bootstrap_graph_refresh(agent_id)
+
+    def _live_runtime_key_for_thread(self, agent_id: str, thread_id: str) -> str | None:
+        runtime_key = self._runtime_key_for_thread(agent_id, thread_id)
+        if self._harness_manager is None:
+            return None
+        try:
+            self._harness_manager.get_agent(runtime_key)
+        except KeyError:
+            return None
+        return runtime_key
 
     def cancel_stream(self, agent_id: str, thread_id: str) -> None:
         """Signal octop-harness to stop the active stream for *(agent_id, thread_id)*."""
-        if self._harness_manager is not None:
-            self._harness_manager.cancel(agent_id, thread_id)
+        runtime_key = self._live_runtime_key_for_thread(agent_id, thread_id)
+        if runtime_key is not None and self._harness_manager is not None:
+            self._harness_manager.cancel(runtime_key, thread_id)
 
     def get_thread_model(self, agent_id: str, thread_id: str) -> str | None:
-        if self._harness_manager is None:
+        runtime_key = self._live_runtime_key_for_thread(agent_id, thread_id)
+        if runtime_key is None or self._harness_manager is None:
             return None
-        return self._harness_manager.get_thread_model(agent_id, thread_id)
+        return self._harness_manager.get_thread_model(runtime_key, thread_id)
 
     def set_thread_model(self, agent_id: str, thread_id: str, model: str) -> None:
-        if self._harness_manager is not None:
-            self._harness_manager.set_thread_model(agent_id, thread_id, model)
+        runtime_key = self._live_runtime_key_for_thread(agent_id, thread_id)
+        if runtime_key is not None and self._harness_manager is not None:
+            self._harness_manager.set_thread_model(runtime_key, thread_id, model)
 
     def clear_thread_model(self, agent_id: str, thread_id: str) -> None:
-        if self._harness_manager is not None:
-            self._harness_manager.clear_thread_model(agent_id, thread_id)
+        runtime_key = self._live_runtime_key_for_thread(agent_id, thread_id)
+        if runtime_key is not None and self._harness_manager is not None:
+            self._harness_manager.clear_thread_model(runtime_key, thread_id)
 
     def _resolve_configured_fallback_model_ref(self) -> str | None:
         """Return the configured fallback without applying runtime health."""
@@ -3570,6 +4263,7 @@ class AgentManager:
         agent = self.get_agent(agent_id)
         cfg = self.get_config(agent_id)
         workspace_dir = self.resolve_workspace_dir(agent_id)
+        self._ensure_skill_root_alias(workspace_dir)
         repaired = repair_workspace_skill_manifests(workspace_dir)
         if repaired:
             logger.warning(
@@ -3831,6 +4525,8 @@ class AgentManager:
             try:
                 from octop.infra.agents.teams import is_team_agent  # noqa: PLC0415
 
+                if not is_team_agent(row) and getattr(row, "kind", None) != "managed":
+                    self._ensure_skill_root_alias(self.resolve_workspace_dir(row.agent_id))
                 cfg, metadata, tags, user_display = self._agent_runtime_bundle(row)
                 # Team hosts already have AGENTS/SOUL/MEMORY from seed_team_template.
                 # Managed agents only keep AGENTS.md; the ACP runner owns skills
@@ -3848,6 +4544,14 @@ class AgentManager:
                     init_workspace=seed_workspace,
                 )
                 await self._post_start_agent(row, entry.agent, cfg, user_display=user_display)
+                if row.user_id is not None and getattr(row, "kind", None) != "managed":
+                    with suppress(Exception):
+                        await project_account_profile(
+                            entry.agent.workspace,
+                            users_dir=self._paths.users_dir,
+                            user_id=int(row.user_id),
+                        )
+                        entry.agent._init_graph()
                 self._repos.agent_repo.set_state(row.agent_id, "running", error=None)
                 logger.info("Agent %s (%s) started", row.agent_id, row.name)
                 return entry.agent
@@ -3875,11 +4579,13 @@ class AgentManager:
         cfg: HarnessAgentConfig,
         *,
         user_display: str = "User",
+        runtime_key: str | None = None,
+        viewer_user_id: int | None = None,
     ) -> None:
         from octop.infra.agents.teams import is_team_agent  # noqa: PLC0415
 
         team_host = is_team_agent(row)
-        uid = self._connector_uid_for(row)
+        uid = viewer_user_id if viewer_user_id is not None else self._connector_uid_for(row)
         if uid is not None and not team_host:
             inject_missing_gateway_tools(
                 agent,
@@ -3920,7 +4626,28 @@ class AgentManager:
                     row.agent_id,
                     exc_info=True,
                 )
-            if self._plugin_manager is not None:
+            try:
+                from octop.infra.agents.experts.supplements import (  # noqa: PLC0415
+                    migrate_renamed_supplements,
+                )
+
+                migrated_skills = await migrate_renamed_supplements(ws)
+                if migrated_skills:
+                    logger.info(
+                        "Agent %s: migrated renamed supplement skills=%s",
+                        row.agent_id,
+                        migrated_skills,
+                    )
+            except Exception:
+                logger.warning(
+                    "Agent %s: failed to migrate renamed supplement skills",
+                    row.agent_id,
+                    exc_info=True,
+                )
+            if self._plugin_manager is not None and runtime_key is None:
+                # Plugin skills are copied only for the owner workspace.  A
+                # shared viewer must load every skill from the owner's canonical
+                # skills root / global package, never from a private copy.
                 agent_plugins = self.get_config(row.agent_id).get("plugins")
                 await asyncio.to_thread(
                     self._plugin_manager.sync_skills_to_workspace,
@@ -3932,9 +4659,16 @@ class AgentManager:
         # the in-flight turn has fully drained (sync _init_graph mid-stream segfaults).
         if not team_host and not agent.is_bootstrapped():
             agent_id = row.agent_id
+            scoped_runtime = runtime_key if runtime_key and runtime_key != agent_id else None
 
             def _on_bootstrap_complete() -> None:
                 self._bootstrap_known[agent_id] = True
+                if scoped_runtime is not None:
+                    agent._config.system_prompt = row.system_prompt
+                    if agent._config.memory == ():
+                        agent._config.memory = None
+                    self._scoped_bootstrap_refresh.add(scoped_runtime)
+                    return
                 self._mark_bootstrap_graph_refresh_pending(agent_id, agent)
 
             agent.on_bootstrap_complete = _on_bootstrap_complete
@@ -4162,6 +4896,7 @@ class AgentManager:
     async def _reload_agent(self, agent_id: str) -> None:
         assert self._harness_manager is not None
         async with self._lifecycle_lock_for(agent_id):
+            await self._remove_viewer_runtimes(agent_id)
             self._bootstrap_graph_refresh_pending.discard(agent_id)
             row = self._repos.agent_repo.get(agent_id)
             if not row or not row.enabled or row.last_state == "stopped":
@@ -4223,8 +4958,128 @@ class AgentManager:
     # Internal — harness config assembly & stream request prep
     # ------------------------------------------------------------------
 
+    def _apply_viewer_filesystem_guard(
+        self,
+        cfg: HarnessAgentConfig,
+        row: AgentRow,
+        scope: ViewerWorkspace | None = None,
+    ) -> HarnessAgentConfig:
+        """Keep file-tool reads/writes inside this runtime's own workspace.
+
+        The first matching rule wins: the runtime's workspace is allowed before
+        the broader ``agents/**`` deny.  This is the Octop-level boundary for
+        file tools; shell tools are constrained by the backend sandbox (use a
+        docker/rooted backend for OS-level isolation).
+        """
+        from deepagents.middleware.filesystem import FilesystemPermission  # noqa: PLC0415
+
+        if scope is not None:
+            allow_paths = [
+                str(scope.host_dir) + "/**",
+                scope.harness_dir.rstrip("/") + "/**",
+            ]
+        else:
+            owner_workspace = self.resolve_workspace_dir(row.agent_id)
+            raw = self.get_config(row.agent_id).get("workspace_dir")
+            allow_paths = [str(owner_workspace) + "/**"]
+            if isinstance(raw, str) and raw.strip() and raw.strip() != str(owner_workspace):
+                allow_paths.append(raw.strip().rstrip("/") + "/**")
+
+        permissions = list(cfg.permissions or [])
+        allow = FilesystemPermission(
+            operations=["read", "write"],
+            paths=allow_paths,
+            mode="allow",
+        )
+        definition_write_deny = None
+        if scope is not None:
+            # Viewer cannot mutate the expert definition through file tools.
+            # The files are also chmod 0444 by the workspace seeder.
+            definition_write_deny = FilesystemPermission(
+                operations=["write"],
+                paths=[
+                    "/**/SOUL.md",
+                    "/**/AGENTS.md",
+                    "/**/README.md",
+                    "/**/BOOTSTRAP.md",
+                    "/**/PROACTIVE.md",
+                    "/**/manifest.json",
+                    "/**/shared/**",
+                    "/**/skills/**",
+                    "/**/subagents/**",
+                    "/**/.octop/skills/**",
+                    "/**/.octop/agents/**",
+                    "/**/.octop/manifest.json",
+                ],
+                mode="deny",
+            )
+        deny_paths = [
+            str(self._paths.agents_dir) + "/**",
+            str(self._paths.agents_dir / ".users") + "/**",
+            str(self._paths.root / "users") + "/**",
+            str(self._paths.db),
+            str(self._paths.db) + "-*",
+            str(self._paths.root / "config.json"),
+            str(self._paths.root / "security") + "/**",
+            str(self._paths.root / "backups") + "/**",
+            str(self._paths.root / "published_experts") + "/**",
+        ]
+        if scope is not None:
+            # Viewer agents must not read the owner's global knowledge files;
+            # shared KBs stay reachable through the knowledge tool only.
+            deny_paths.append(str(self._paths.knowledge_dir) + "/**")
+        deny = FilesystemPermission(
+            operations=["read", "write"],
+            paths=deny_paths,
+            mode="deny",
+        )
+        ordered = [*permissions]
+        if definition_write_deny is not None:
+            ordered.append(definition_write_deny)
+        # Global package content is admin-managed; no runtime may edit it via
+        # file tools.  Package management goes through the /skill-packages API.
+        ordered.append(
+            FilesystemPermission(
+                operations=["write"],
+                paths=[
+                    str(self._paths.skill_packages_dir) + "/*/skills",
+                    str(self._paths.skill_packages_dir) + "/*/skills/**",
+                ],
+                mode="deny",
+            )
+        )
+        ordered.append(allow)
+        if scope is not None:
+            # Skill loading needs read-only access to the owner's canonical
+            # skills root and global packages.  The dashboard/API never expose
+            # these paths; writes are denied by definition_write_deny above.
+            owner_host = (
+                scope.owner_host_dir
+                if scope is not None
+                else self.resolve_workspace_dir(row.agent_id)
+            )
+            owner_skills = owner_host / "skills"
+            read_paths = [
+                str(owner_skills),
+                str(owner_skills) + "/**",
+                str(self._paths.skill_packages_dir) + "/*/skills",
+                str(self._paths.skill_packages_dir) + "/*/skills/**",
+            ]
+            ordered.append(
+                FilesystemPermission(
+                    operations=["read"],
+                    paths=read_paths,
+                    mode="allow",
+                )
+            )
+        ordered.append(deny)
+        return replace(cfg, permissions=ordered)
+
     def _agent_runtime_bundle(
-        self, row: AgentRow
+        self,
+        row: AgentRow,
+        *,
+        scope: ViewerWorkspace | None = None,
     ) -> tuple[HarnessAgentConfig, dict[str, Any], list[str], str]:
         from octop.infra.utils.browser_media import (  # noqa: PLC0415
             agent_outbound_screenshots_dir,
@@ -4233,8 +5088,11 @@ class AgentManager:
             octop_browser_profiles_dir,
         )
 
+        workspace_dir = (
+            scope.host_dir if scope is not None else self.resolve_workspace_dir(row.agent_id)
+        )
         configure_browser_screenshots_dir(
-            agent_outbound_screenshots_dir(self.resolve_workspace_dir(row.agent_id)),
+            agent_outbound_screenshots_dir(workspace_dir),
         )
         # Shared across agents — not under a single agent workspace.
         configure_browser_profiles_dir(octop_browser_profiles_dir(self._paths))
@@ -4243,7 +5101,7 @@ class AgentManager:
             owner = self._repos.user_repo.get(row.user_id)
             if owner is not None:
                 user_display = owner.display_name or owner.username or user_display
-        cfg = self._build_harness_config(row)
+        cfg = self._build_harness_config(row, scope=scope)
         metadata: dict[str, Any] = {
             "user_id": row.user_id,
             "description": row.description,
@@ -4447,8 +5305,17 @@ class AgentManager:
                 built.subagents_path = managed_subagent_dir(runner_id)
         return built
 
-    def _build_harness_config(self, row: AgentRow) -> HarnessAgentConfig:
-        """Convert an AgentRow into a HarnessAgentConfig."""
+    def _build_harness_config(
+        self,
+        row: AgentRow,
+        *,
+        scope: ViewerWorkspace | None = None,
+    ) -> HarnessAgentConfig:
+        """Convert an AgentRow into a HarnessAgentConfig.
+
+        ``scope`` builds the config for one viewer of a shared expert: the
+        workspace is the viewer's private sibling directory, never the owner's.
+        """
         from octop_harness.middleware.bootstrap import bootstrap_marker_exists  # noqa: PLC0415
 
         from octop.infra.agents.workspace.dir import (  # noqa: PLC0415
@@ -4458,33 +5325,46 @@ class AgentManager:
         )
 
         cfg = self._agent_config_dict(row)
-        raw = cfg.get("workspace_dir")
-        stored = self._repos.agent_repo.get(row.agent_id) is not None
-        if isinstance(raw, str) and raw.strip() and stored:
-            # Host mkdir may remap an unwritable leftover (e.g. /root/.octop/…)
-            # and persist the new path; re-read so harness gets that string.
-            workspace_dir = self.resolve_workspace_dir(row.agent_id)
-            persisted = self.get_config(row.agent_id)
-            if persisted:
-                cfg = persisted
-            raw = cfg.get("workspace_dir")
-            if isinstance(raw, str) and raw.strip():
-                harness_workspace = harness_workspace_path(raw, cfg)
-            else:
-                harness_workspace = workspace_dir
-        elif isinstance(raw, str) and raw.strip():
-            # Unit tests pass an in-memory row that is not in the repo.
-            harness_workspace = harness_workspace_path(raw, cfg)
-            workspace_dir = resolve_workspace_host_path(raw, cfg)
+        if scope is not None:
+            # Do not re-read the owner's workspace from the DB here: the scope
+            # paths are authoritative and the row may be a viewer-scoped copy.
+            cfg = dict(cfg)
+            cfg = merge_memory_scope(
+                cfg,
+                load_memory_scope(self._repos.settings_repo, row.agent_id, scope.user_id),
+            )
+            cfg["workspace_dir"] = scope.harness_dir
+            workspace_dir = scope.host_dir
+            harness_workspace = Path(scope.harness_dir)
             workspace_dir.mkdir(parents=True, exist_ok=True)
         else:
-            # Legacy / incomplete row: backfill classic host workspace (also
-            # lifts profile keys such as skill_package_ids into columns).
-            workspace_dir = self.resolve_workspace_dir(row.agent_id)
-            harness_workspace = workspace_dir
-            persisted = self.get_config(row.agent_id)
-            if persisted:
-                cfg = persisted
+            raw = cfg.get("workspace_dir")
+            stored = self._repos.agent_repo.get(row.agent_id) is not None
+            if isinstance(raw, str) and raw.strip() and stored:
+                # Host mkdir may remap an unwritable leftover (e.g. /root/.octop/…)
+                # and persist the new path; re-read so harness gets that string.
+                workspace_dir = self.resolve_workspace_dir(row.agent_id)
+                persisted = self.get_config(row.agent_id)
+                if persisted:
+                    cfg = persisted
+                raw = cfg.get("workspace_dir")
+                if isinstance(raw, str) and raw.strip():
+                    harness_workspace = harness_workspace_path(raw, cfg)
+                else:
+                    harness_workspace = workspace_dir
+            elif isinstance(raw, str) and raw.strip():
+                # Unit tests pass an in-memory row that is not in the repo.
+                harness_workspace = harness_workspace_path(raw, cfg)
+                workspace_dir = resolve_workspace_host_path(raw, cfg)
+                workspace_dir.mkdir(parents=True, exist_ok=True)
+            else:
+                # Legacy / incomplete row: backfill classic host workspace (also
+                # lifts profile keys such as skill_package_ids into columns).
+                workspace_dir = self.resolve_workspace_dir(row.agent_id)
+                harness_workspace = workspace_dir
+                persisted = self.get_config(row.agent_id)
+                if persisted:
+                    cfg = persisted
 
         backend = self._backend_spec_for_row(row, cfg=cfg, workspace_dir=workspace_dir)
         if getattr(row, "kind", None) == "managed":
@@ -4677,7 +5557,7 @@ class AgentManager:
 
         mcp_server_configs: dict[str, Any] = {}
         if not team_host:
-            uid = self._connector_uid_for(row)
+            uid = row.user_id if scope is not None else self._connector_uid_for(row)
             if uid is not None:
                 mcp_server_configs = build_mcp_server_configs_for_user(
                     svc=self._connector_svc,
@@ -4719,6 +5599,18 @@ class AgentManager:
                 else []
             )
             skill_dirs = configured_skill_dirs + package_skill_dirs
+            # Expert-owned skills are the single authoritative source.  Both
+            # the owner and every viewer runtime load this directory directly;
+            # it is never copied into a viewer workspace.  Append last so the
+            # expert's own slug wins over a same-named global package skill.
+            owner_host = (
+                scope.owner_host_dir
+                if scope is not None
+                else self.resolve_workspace_dir(row.agent_id)
+            )
+            owner_skills_dir = owner_host / "skills"
+            if owner_skills_dir.is_dir() and str(owner_skills_dir) not in skill_dirs:
+                skill_dirs.append(str(owner_skills_dir))
             if self._plugin_manager is not None:
                 for plugin_item in self._plugin_manager.list_installed():
                     plugin_id = str(plugin_item.get("id") or "")
@@ -4765,7 +5657,9 @@ class AgentManager:
             harness_fields["decision"] = self._decision.harness_config()
 
         harness_cfg = HarnessAgentConfig(
-            name=_memory_namespace(row.agent_id),
+            # Per-viewer memory namespace: PostgreSQL control planes share one
+            # DSN, so the namespace (not just the workspace path) must differ.
+            name=_memory_namespace(scope.runtime_key if scope is not None else row.agent_id),
             workspace_dir=harness_workspace,
             system_files_path=system_files_path_from_config(cfg),
             # Owner's stored locale only. Per-message language would change
@@ -4815,6 +5709,8 @@ class AgentManager:
             harness_cfg.tools_disabled = frozenset(disabled)
         applied = policy.apply_to_config(harness_cfg)
         applied = self._apply_team_host_config(applied, row)
+        if not team_host and getattr(row, "kind", None) != "managed":
+            applied = self._apply_viewer_filesystem_guard(applied, row, scope)
         applied = self._merge_agently_write_interrupts(
             applied, self._connector_uid_for(row) if not team_host else None
         )

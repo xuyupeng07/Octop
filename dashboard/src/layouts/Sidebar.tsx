@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import AvatarDropdown from "../components/AvatarDropdown";
@@ -260,20 +261,21 @@ function NavItemButton({
         </span>
       </button>
       {showToggle ? (
-        <button
-          type="button"
-          className={styles.chatRailExpandBtn}
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggleChatRail?.();
-          }}
-          aria-expanded={Boolean(chatRailOpen)}
-          aria-label={railLabel}
-          aria-keyshortcuts={railShortcutAria("toggle-history")}
-          title={railHint}
-        >
-          <ArrowLeftRight size={14} strokeWidth={1.8} aria-hidden />
-        </button>
+        <Tooltip title={railHint} placement="right">
+          <button
+            type="button"
+            className={styles.chatRailExpandBtn}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleChatRail?.();
+            }}
+            aria-expanded={Boolean(chatRailOpen)}
+            aria-label={railLabel}
+            aria-keyshortcuts={railShortcutAria("toggle-history")}
+          >
+            <ArrowLeftRight size={14} strokeWidth={1.8} aria-hidden />
+          </button>
+        </Tooltip>
       ) : null}
     </div>
   );
@@ -765,26 +767,28 @@ export default function Sidebar({
           >
             {brandInner}
           </div>
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-label={t("nav.collapseSidebar")}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 32,
-              height: 32,
-              border: "none",
-              borderRadius: "var(--fn-radius-md)",
-              background: "transparent",
-              color: "var(--fn-text-tertiary)",
-              cursor: "pointer",
-              flexShrink: 0,
-            }}
-          >
-            <X size={16} strokeWidth={1.8} />
-          </button>
+          <Tooltip title={t("nav.collapseSidebar")} placement="right">
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-label={t("nav.collapseSidebar")}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                width: 32,
+                height: 32,
+                border: "none",
+                borderRadius: "var(--fn-radius-md)",
+                background: "transparent",
+                color: "var(--fn-text-tertiary)",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              <X size={16} strokeWidth={1.8} />
+            </button>
+          </Tooltip>
         </div>
 
         <div
@@ -822,35 +826,37 @@ export default function Sidebar({
     isMacPlatform(),
   )})`;
   const navFoldButton = !isRailCollapsed ? (
-    <button
-      type="button"
-      className={styles.navFold}
-      onClick={onNavFold ?? onToggle}
-      aria-expanded={!collapsed}
-      aria-label={navFoldLabel}
-      aria-keyshortcuts={railShortcutAria("toggle-nav")}
-      title={navFoldHint}
-    >
-      <PanelLeftClose size={16} strokeWidth={1.8} aria-hidden />
-    </button>
+    <Tooltip title={navFoldHint} placement="right">
+      <button
+        type="button"
+        className={styles.navFold}
+        onClick={onNavFold ?? onToggle}
+        aria-expanded={!collapsed}
+        aria-label={navFoldLabel}
+        aria-keyshortcuts={railShortcutAria("toggle-nav")}
+      >
+        <PanelLeftClose size={16} strokeWidth={1.8} aria-hidden />
+      </button>
+    </Tooltip>
   ) : null;
 
   // Collapsed rail: the mark doubles as the expand control, so the one
   // element that is always visible also reveals how to reopen the rail.
   // Hover/focus swaps the logo for the panel-left-open glyph.
   const collapsedBrand = (
-    <button
-      type="button"
-      className={styles.brandExpand}
-      onClick={onNavFold ?? onToggle}
-      aria-label={navFoldLabel}
-      aria-expanded={false}
-      aria-keyshortcuts={railShortcutAria("toggle-nav")}
-      title={navFoldHint}
-    >
-      {brandInner}
-      <PanelLeftOpen size={16} strokeWidth={1.8} aria-hidden />
-    </button>
+    <Tooltip title={navFoldHint} placement="right">
+      <button
+        type="button"
+        className={styles.brandExpand}
+        onClick={onNavFold ?? onToggle}
+        aria-label={navFoldLabel}
+        aria-expanded={false}
+        aria-keyshortcuts={railShortcutAria("toggle-nav")}
+      >
+        {brandInner}
+        <PanelLeftOpen size={16} strokeWidth={1.8} aria-hidden />
+      </button>
+    </Tooltip>
   );
 
   // Desktop: custom sidebar with icon-only collapsed mode.

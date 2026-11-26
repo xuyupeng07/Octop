@@ -446,11 +446,10 @@ export default function ExpertMarketTab({
                       )}
                     >
                       <div
-                        className={styles.agentCardIcon}
-                        style={{
-                          color: accent,
-                          background: `${accent}18`,
-                        }}
+                        className={cx(
+                          styles.agentCardIcon,
+                          styles.marketCardIcon,
+                        )}
                       >
                         {expert.icon_url ? (
                           <FadeInImg

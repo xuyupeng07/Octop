@@ -27,6 +27,9 @@
   --chat-msg-gutter: 8px;
   /* Chat title, leading icon, and right-dock selected chrome share this ink. */
   --chat-title-color: var(--fn-text-primary);
+  /* Agent intermediate work (thinking, tool calls) is context, not the reply:
+     it never uses the answer's primary ink. */
+  --chat-process-ink: var(--fn-text-secondary);
 
   display: flex;
   height: 100%;
@@ -64,7 +67,7 @@
   --chat-turn-rail-gutter: 48px;
 
   .chatTitleBar {
-    padding-inline-start: var(--chat-turn-rail-gutter);
+    padding-inline-start: 16px;
     padding-inline-end: var(--chat-column-pad-x, 24px);
     padding-block: 0;
   }
@@ -109,6 +112,8 @@
   /* Match .chatInput gutters. Caption buttons sit on the menu row above. */
   --chat-title-pad-x: var(--chat-column-pad-x);
   padding: 0 var(--chat-title-pad-x);
+  /* Keep the new-session action close to the panel edge. */
+  padding-inline-start: 16px;
   border-bottom: none;
   background: var(--fn-bg-primary);
   color: var(--fn-text-primary);
@@ -164,6 +169,96 @@
   flex-shrink: 0;
   color: var(--chat-title-color);
   opacity: 1;
+}
+
+/* Always-visible new-session entry: quiet surface, brand only on hover. */
+.chatTitleNewChat {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--fn-border-primary);
+  border-radius: 10px;
+  background: linear-gradient(
+    180deg,
+    var(--fn-bg-primary) 0%,
+    var(--fn-bg-secondary) 100%
+  );
+  color: var(--fn-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--fn-shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.04));
+  transition:
+    color var(--fn-transition-fast, 0.15s ease),
+    border-color var(--fn-transition-fast, 0.15s ease),
+    box-shadow var(--fn-transition-fast, 0.15s ease),
+    transform var(--fn-transition-fast, 0.15s ease);
+
+  &:hover {
+    border-color: var(--fn-color-brand-border);
+    box-shadow: var(--fn-shadow-sm);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 2px;
+  }
+}
+
+.chatTitleNewChatIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  color: var(--fn-text-tertiary);
+  transition: color var(--fn-transition-fast, 0.15s ease);
+}
+
+.chatTitleNewChat:hover .chatTitleNewChatIcon {
+  color: var(--fn-text-brand);
+}
+
+.chatTitleNewChatLabel {
+  line-height: 1;
+}
+
+.chatTitleNewChatDivider {
+  flex-shrink: 0;
+  width: 1px;
+  height: 16px;
+  margin-inline: 3px;
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    var(--fn-border-primary) 28%,
+    var(--fn-border-primary) 72%,
+    transparent 100%
+  );
+}
+
+/* Narrow columns keep the action; the label folds into the tooltip. */
+@container chat-main (max-width: 560px) {
+  .chatTitleNewChat {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .chatTitleNewChatLabel {
+    display: none;
+  }
 }
 
 .chatTitleCluster {

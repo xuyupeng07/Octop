@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -460,7 +459,7 @@ async def test_delete_thread_rejects_active_turn() -> None:
     server, user = _delete_server(hub)
 
     with pytest.raises(OctopError) as raised:
-        await history_mod.delete_thread("agt_1", "thr_1", compact=None, user=user, server=server)
+        await history_mod.delete_thread("agt_1", "thr_1", user=user, server=server)
 
     assert raised.value.code is ErrorCode.THREAD_TURN_ACTIVE
     assert raised.value.status == 409
@@ -469,32 +468,13 @@ async def test_delete_thread_rejects_active_turn() -> None:
 
 
 @pytest.mark.asyncio
-async def test_delete_thread_without_compact_returns_204_when_idle() -> None:
+async def test_delete_thread_returns_204_and_only_deletes_rows() -> None:
     hub = WebSocketHub()
     server, user = _delete_server(hub)
 
-    response = await history_mod.delete_thread(
-        "agt_1", "thr_1", compact=None, user=user, server=server
-    )
+    response = await history_mod.delete_thread("agt_1", "thr_1", user=user, server=server)
 
     assert response.status_code == 204
-    server.app_runtime.agent_registry.delete_thread_checkpoint.assert_awaited_once_with(
-        "agt_1", "thr_1"
-    )
-    server.app_runtime.gateway.thread_registry.delete_thread.assert_called_once_with("thr_1")
-
-
-@pytest.mark.asyncio
-async def test_delete_thread_compact_false_does_not_vacuum() -> None:
-    hub = WebSocketHub()
-    server, user = _delete_server(hub)
-
-    response = await history_mod.delete_thread(
-        "agt_1", "thr_1", compact=False, user=user, server=server
-    )
-
-    assert response.status_code == 200
-    assert json.loads(response.body) == {"compacted": False, "scheduled": False}
     server.app_runtime.agent_registry.delete_thread_checkpoint.assert_awaited_once_with(
         "agt_1", "thr_1", reclaim=False
     )
@@ -530,12 +510,10 @@ async def test_turn_exception_clears_flag_so_delete_is_not_stuck() -> None:
     assert hub.is_turn_active("thr_1") is False
 
     server, user = _delete_server(hub)
-    response = await history_mod.delete_thread(
-        "agt_1", "thr_1", compact=None, user=user, server=server
-    )
+    response = await history_mod.delete_thread("agt_1", "thr_1", user=user, server=server)
     assert response.status_code == 204
     server.app_runtime.agent_registry.delete_thread_checkpoint.assert_awaited_once_with(
-        "agt_1", "thr_1"
+        "agt_1", "thr_1", reclaim=False
     )
 
 

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff, GraduationCap, Info } from "lucide-react";
@@ -178,23 +179,30 @@ export default function ExpertPickerPopover({
               </span>
             </button>
             {hideable ? (
-              <button
-                type="button"
-                className={styles.expertHideBtn}
+              <Tooltip
                 title={
                   viewingHidden ? t("chat.expertUnhide") : t("chat.expertHide")
                 }
-                aria-label={
-                  viewingHidden ? t("chat.expertUnhide") : t("chat.expertHide")
-                }
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (viewingHidden) unhide(agent.agent_id);
-                  else hide(agent.agent_id);
-                }}
+                placement="right"
+                mouseEnterDelay={0.35}
               >
-                {viewingHidden ? <Eye size={15} /> : <EyeOff size={15} />}
-              </button>
+                <button
+                  type="button"
+                  className={styles.expertHideBtn}
+                  aria-label={
+                    viewingHidden
+                      ? t("chat.expertUnhide")
+                      : t("chat.expertHide")
+                  }
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (viewingHidden) unhide(agent.agent_id);
+                    else hide(agent.agent_id);
+                  }}
+                >
+                  {viewingHidden ? <Eye size={15} /> : <EyeOff size={15} />}
+                </button>
+              </Tooltip>
             ) : null}
           </div>
         );

@@ -1,7 +1,16 @@
-import { memo, useCallback, useMemo, useState, useRef, useEffect } from "react";
+import {
+  memo,
+  useCallback,
+  useMemo,
+  useState,
+  useRef,
+  useEffect,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { Dropdown } from "antd";
+import { Dropdown, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import {
   GitFork,
@@ -77,10 +86,7 @@ interface SessionItemProps {
   isActive: boolean;
   workStatus?: SessionWorkStatus;
   onSelect: (id: string) => void;
-  onDelete: (
-    id: string,
-    compact: boolean,
-  ) => void | Promise<boolean | null | void>;
+  onDelete: (id: string) => void | Promise<boolean | null | void>;
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onFork: (id: string) => void;
@@ -191,9 +197,7 @@ const SessionItem = memo(function SessionItem({
           danger: true,
           onClick: ({ domEvent }) => {
             domEvent.stopPropagation();
-            confirmDeleteConversation(t, (compact) =>
-              onDelete(session.id, compact),
-            );
+            confirmDeleteConversation(t, () => onDelete(session.id));
           },
         },
       ]
@@ -266,14 +270,16 @@ const SessionItem = memo(function SessionItem({
               trigger={["click"]}
               placement="bottomRight"
             >
-              <button
-                type="button"
-                className={styles.sessionRowMore}
-                aria-label={t("common.more", "More")}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <MoreHorizontal size={15} />
-              </button>
+              <Tooltip title={t("common.more", "More")} mouseEnterDelay={0.35}>
+                <button
+                  type="button"
+                  className={styles.sessionRowMore}
+                  aria-label={t("common.more", "More")}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <MoreHorizontal size={15} />
+                </button>
+              </Tooltip>
             </Dropdown>
           ) : null}
         </>
@@ -281,6 +287,54 @@ const SessionItem = memo(function SessionItem({
     </div>
   );
 });
+
+/**
+ * Expert avatar that opens the right-hand expert-details drawer.
+ *
+ * An avatar is an identity affordance: clicking it shows who the expert is
+ * without switching the open chat. When ``onOpen`` is absent (shared expert
+ * viewers, or a host page without a profile drawer) it renders as the plain
+ * decorative avatar it used to be.
+ */
+function ExpertProfileAvatar({
+  className,
+  style,
+  label,
+  onOpen,
+  children,
+}: {
+  className: string;
+  style: CSSProperties;
+  label?: string;
+  onOpen?: () => void;
+  children: ReactNode;
+}) {
+  if (!onOpen) {
+    return (
+      <div className={className} style={style}>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <Tooltip title={label} mouseEnterDelay={0.35}>
+      <button
+        type="button"
+        className={cx(className, styles.expertAvatarButton)}
+        style={style}
+        aria-label={label}
+        onClick={(event) => {
+          // The avatar opens details; the surrounding row keeps selecting.
+          event.stopPropagation();
+          onOpen();
+        }}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        {children}
+      </button>
+    </Tooltip>
+  );
+}
 
 interface AgentCardProps {
   agent: OctopAgent;
@@ -293,10 +347,7 @@ interface AgentCardProps {
   onFetchAllSessions: () => void;
   onSelect: (sessionId: string, agentId: string) => void;
   onNewChat: (agentId: string) => void;
-  onDelete: (
-    id: string,
-    compact: boolean,
-  ) => void | Promise<boolean | null | void>;
+  onDelete: (id: string) => void | Promise<boolean | null | void>;
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onFork: (id: string, agentId?: string | null) => void;
@@ -308,6 +359,8 @@ interface AgentCardProps {
   pinned?: boolean;
   onTogglePin?: () => void;
   onEdit?: () => void;
+  /** Opens the expert-details drawer; absent when the viewer cannot see it. */
+  onOpenProfile?: () => void;
   liveWorkingIds: ReadonlySet<string>;
 }
 
@@ -334,10 +387,16 @@ function ActiveAgentCard({
   pinned = false,
   onTogglePin,
   onEdit,
+  onOpenProfile,
   liveWorkingIds,
 }: AgentCardProps) {
   const { t } = useTranslation();
   const accent = agent.color || "#6366f1";
+  const profileLabel = t(
+    isTeamAgent(agent)
+      ? "chat.agentProfile.openTeam"
+      : "chat.agentProfile.open",
+  );
 
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -371,20 +430,25 @@ function ActiveAgentCard({
       <div className={styles.agentCardProfile}>
         <SharedExpertHint agent={agent}>
           <ManagedAvatarMark runner={managedRunnerId(agent)}>
-            <div
+            <ExpertProfileAvatar
               className={styles.agentCardAvatar}
-              style={{
-                color: accent,
-                background: `${accent}14`,
-                boxShadow: `0 0 0 1px ${accent}22`,
-              }}
+              style={
+                {
+                  color: accent,
+                  background: `${accent}14`,
+                  boxShadow: `0 0 0 1px ${accent}22`,
+                  "--agent-accent": accent,
+                } as CSSProperties
+              }
+              label={profileLabel}
+              onOpen={onOpenProfile}
             >
               <ExpertIcon
                 iconUrl={agent.icon_url}
                 iconName={agent.icon_name}
                 size={agent.icon_url?.trim() ? 28 : 16}
               />
-            </div>
+            </ExpertProfileAvatar>
           </ManagedAvatarMark>
         </SharedExpertHint>
         <div className={styles.agentCardInfo}>
@@ -492,6 +556,8 @@ interface AgentRowProps {
   pinned?: boolean;
   onTogglePin?: () => void;
   onEdit?: () => void;
+  /** Opens the expert-details drawer; absent when the viewer cannot see it. */
+  onOpenProfile?: () => void;
   onOpenUnread: () => void;
 }
 
@@ -504,9 +570,16 @@ function InactiveAgentRow({
   pinned = false,
   onTogglePin,
   onEdit,
+  onOpenProfile,
   onOpenUnread,
 }: AgentRowProps) {
+  const { t } = useTranslation();
   const accent = agent.color || "#6366f1";
+  const profileLabel = t(
+    isTeamAgent(agent)
+      ? "chat.agentProfile.openTeam"
+      : "chat.agentProfile.open",
+  );
 
   return (
     <div
@@ -523,16 +596,24 @@ function InactiveAgentRow({
     >
       <SharedExpertHint agent={agent}>
         <ManagedAvatarMark runner={managedRunnerId(agent)}>
-          <div
+          <ExpertProfileAvatar
             className={styles.agentRowAvatar}
-            style={{ color: accent, background: `${accent}12` }}
+            style={
+              {
+                color: accent,
+                background: `${accent}12`,
+                "--agent-accent": accent,
+              } as CSSProperties
+            }
+            label={profileLabel}
+            onOpen={onOpenProfile}
           >
             <ExpertIcon
               iconUrl={agent.icon_url}
               iconName={agent.icon_name}
               size={agent.icon_url?.trim() ? 26 : 14}
             />
-          </div>
+          </ExpertProfileAvatar>
         </ManagedAvatarMark>
       </SharedExpertHint>
       <div className={styles.agentRowInfo}>
@@ -588,10 +669,12 @@ interface SessionListProps {
   onSelect: (sessionId: string, agentId: string) => void;
   onAgentSelect: (agentId: string) => void;
   onNewChat: (agentId: string) => void;
-  onDelete: (
-    id: string,
-    compact: boolean,
-  ) => void | Promise<boolean | null | void>;
+  /**
+   * Open the right-hand expert-details drawer for an expert. Shared experts
+   * without ownership are skipped; the avatar stays decorative for them.
+   */
+  onOpenProfile?: (agentId: string) => void;
+  onDelete: (id: string) => void | Promise<boolean | null | void>;
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onFork: (id: string, agentId?: string | null) => void;
@@ -612,6 +695,7 @@ export default function SessionList({
   onSelect,
   onAgentSelect,
   onNewChat,
+  onOpenProfile,
   onDelete,
   onRename,
   onPin,
@@ -707,8 +791,8 @@ export default function SessionList({
   }, [hiddenAgents, listedAgents, searchQuery, searching, showingHidden]);
 
   const deleteOther = useCallback(
-    async (agentId: string, id: string, compact: boolean) => {
-      const deleted = await deleteConversation(agentId, id, compact, t);
+    async (agentId: string, id: string) => {
+      const deleted = await deleteConversation(agentId, id, t);
       if (deleted !== true) return deleted;
       catalog.patch(agentId, (prev) =>
         prev.filter((session) => session.id !== id),
@@ -768,6 +852,11 @@ export default function SessionList({
    */
   const renderAgentRow = (agent: OctopAgent, hiddenRow: boolean) => {
     const isActive = agent.agent_id === activeAgentId;
+    // Viewers of a shared expert get the read-only profile drawer (basic info +
+    // skills); the drawer itself hides owner-only sections.
+    const openProfile = onOpenProfile
+      ? () => onOpenProfile(agent.agent_id)
+      : undefined;
     const hits = searching
       ? sessionsFor(agent.agent_id).filter((session) =>
           matchesNavQuery(session.name, searchQuery),
@@ -793,9 +882,7 @@ export default function SessionList({
           onSelect={onSelect}
           onNewChat={onNewChat}
           onDelete={
-            isActive
-              ? onDelete
-              : (id, compact) => deleteOther(agent.agent_id, id, compact)
+            isActive ? onDelete : (id) => deleteOther(agent.agent_id, id)
           }
           onRename={
             isActive
@@ -824,6 +911,7 @@ export default function SessionList({
           onEdit={
             canEditExpertFromChat(agent) ? () => setEditAgent(agent) : undefined
           }
+          onOpenProfile={openProfile}
           liveWorkingIds={liveWorkingIds}
         />
       );
@@ -843,6 +931,7 @@ export default function SessionList({
         onEdit={
           canEditExpertFromChat(agent) ? () => setEditAgent(agent) : undefined
         }
+        onOpenProfile={openProfile}
         onOpenUnread={() => {
           void openAgentUnread(
             agent.agent_id,

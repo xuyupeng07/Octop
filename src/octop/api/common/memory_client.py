@@ -13,9 +13,10 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from octop.api.common.agent import require_agent_owner_row
+from octop.api.common.agent import require_agent_row
 from octop.infra.agents.memory.backend import open_memory_kwargs
 from octop.infra.agents.workspace.dir import host_system_dir
+from octop.infra.agents.workspace.scopes import viewer_runtime_key
 from octop.infra.errors import ErrorCode, OctopError
 
 logger = logging.getLogger(__name__)
@@ -103,11 +104,27 @@ class _MemoryCache:
 _CACHE = _MemoryCache()
 
 
-def _open_memory_for_agent(server: Any, agent_id: str) -> tuple[Any, Any]:
+def _memory_scope_id(agent_id: str, viewer_user_id: int | None) -> str:
+    """Memory namespace/runtime id for one agent scope."""
+    if viewer_user_id is None:
+        return agent_id
+    return viewer_runtime_key(agent_id, viewer_user_id)
+
+
+def _open_memory_for_agent(
+    server: Any,
+    agent_id: str,
+    viewer_user_id: int | None = None,
+) -> tuple[Any, Any]:
     from octop.api.common.agent_workspace import resolve_agent_workspace_dir  # noqa: PLC0415
 
-    workspace = resolve_agent_workspace_dir(server, agent_id)
     row = server.services.agent_repo.get(agent_id)
+    owner_id = getattr(row, "user_id", None) if row is not None else None
+    viewer_id = viewer_user_id
+    if viewer_id is not None and owner_id is not None and int(viewer_id) == int(owner_id):
+        viewer_id = None
+    scope_agent_id = _memory_scope_id(agent_id, viewer_id)
+    workspace = resolve_agent_workspace_dir(server, agent_id, viewer_id)
     cfg: dict[str, Any] = {}
     if row is not None and row.config_json:
         import json  # noqa: PLC0415
@@ -120,14 +137,14 @@ def _open_memory_for_agent(server: Any, agent_id: str) -> tuple[Any, Any]:
             cfg = {}
 
     ns, backend, backend_config = open_memory_kwargs(
-        agent_id=agent_id,
+        agent_id=scope_agent_id,
         cfg=cfg,
         octop_config=server.services.config,
         workspace_dir=workspace,
     )
     fingerprint = f"{ns}:{backend}:{backend_config}"
     runtime = getattr(server, "app_runtime", None)
-    if runtime is not None:
+    if runtime is not None and viewer_id is None:
         status = runtime.agent_registry.memory_slim.status(agent_id)
         if isinstance(status, dict) and status.get("operation") == "restore":
             fingerprint += f":restore:{status.get('job_id')}:{status.get('phase')}"
@@ -141,7 +158,7 @@ def _open_memory_for_agent(server: Any, agent_id: str) -> tuple[Any, Any]:
                 agent_id,
             )
     return _CACHE.get_or_open(
-        agent_id,
+        scope_agent_id,
         backend=backend,
         backend_config=backend_config,
         fingerprint=fingerprint,
@@ -157,10 +174,16 @@ def call_memory_rpc(
     as_user: int | None,
     server: Any,
 ) -> Any:
-    require_agent_owner_row(agent_id, user=user, as_user=as_user, server=server)
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    # Memory is private per user: ignore admin ``as_user`` impersonation here.
+    if as_user is not None and int(as_user) != int(getattr(user, "id", 0)):
+        raise OctopError(ErrorCode.FORBIDDEN, "memory cannot be viewed as another user")
+    viewer_id = int(getattr(user, "id", 0))
+    owner_id = getattr(row, "user_id", None)
+    scope_viewer = None if owner_id is not None and int(owner_id) == viewer_id else viewer_id
     runtime = server.app_runtime
     coordinator = runtime.agent_registry.memory_slim if runtime is not None else None
-    if coordinator is not None:
+    if coordinator is not None and scope_viewer is None:
         status = coordinator.status(agent_id)
         if isinstance(status, dict) and status.get("phase") in {
             "backing_up",
@@ -177,11 +200,11 @@ def call_memory_rpc(
             # Avoid synchronous dashboard writes holding the event loop in a
             # SQLite busy wait while maintenance status needs to remain visible.
             raise OctopError.localized(ErrorCode.AGENT_BUSY)
-    _memory, bridge = _open_memory_for_agent(server, agent_id)
+    _memory, bridge = _open_memory_for_agent(server, agent_id, scope_viewer)
     if method == "promote_candidate":
         candidate = _memory.get_candidate((params or {}).get("candidate_id", ""))
         if candidate is not None and candidate.payload.get("manual_revision"):
-            workspace = runtime.agent_registry.workspace_for_agent(agent_id)
+            workspace = runtime.agent_registry.workspace_for_agent(agent_id, scope_viewer)
             if workspace is None:
                 raise OctopError.localized(ErrorCode.AGENT_BUSY)
             params = {
@@ -215,8 +238,14 @@ def call_memory_rpc(
     return response["result"]
 
 
-def invalidate_cached_memory(agent_id: str | None = None) -> None:
-    _CACHE.invalidate(agent_id)
+def invalidate_cached_memory(
+    agent_id: str | None = None,
+    viewer_user_id: int | None = None,
+) -> None:
+    if agent_id is None:
+        _CACHE.invalidate(None)
+        return
+    _CACHE.invalidate(_memory_scope_id(agent_id, viewer_user_id))
 
 
 __all__ = [

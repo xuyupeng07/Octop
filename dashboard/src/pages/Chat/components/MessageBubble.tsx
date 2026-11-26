@@ -1,4 +1,13 @@
-import { memo, useMemo, useState, useCallback, useRef, useEffect } from "react";
+import {
+  memo,
+  useMemo,
+  useState,
+  useCallback,
+  useRef,
+  useEffect,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
 import { Image, Tooltip } from "antd";
 import { message as antMessage } from "@/utils/antdMessage";
 
@@ -345,6 +354,36 @@ function FileAttachmentList({
   );
 }
 
+function MsgActionButton({
+  label,
+  className,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  className?: string;
+  onClick?: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip title={label} placement="bottom" mouseEnterDelay={0.3}>
+      <span className={styles.msgActionTooltipWrap}>
+        <button
+          className={className}
+          onClick={onClick}
+          disabled={disabled}
+          type="button"
+          aria-label={label}
+        >
+          {children}
+        </button>
+      </span>
+    </Tooltip>
+  );
+}
+
 function CopyButton({ text }: { text: string }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -362,15 +401,13 @@ function CopyButton({ text }: { text: string }) {
   }, [text, t]);
 
   return (
-    <button
+    <MsgActionButton
+      label={t("common.copy", "复制")}
       className={styles.msgCopyBtn}
       onClick={handleCopy}
-      title={t("common.copy", "复制")}
-      type="button"
-      aria-label={t("common.copy", "复制")}
     >
       {copied ? <Check size={14} /> : <Copy size={14} />}
-    </button>
+    </MsgActionButton>
   );
 }
 
@@ -1111,29 +1148,25 @@ function MessageBubble({
                       <CopyButton text={message.content} />
                     ) : null}
                     {onWithdrawSteer && message.steerPending ? (
-                      <button
+                      <MsgActionButton
+                        label={t("chat.steer.withdraw")}
                         className={styles.msgActionBtn}
                         onClick={() => onWithdrawSteer(message.id)}
-                        title={t("chat.steer.withdraw")}
-                        type="button"
-                        aria-label={t("chat.steer.withdraw")}
                       >
                         <Undo2 size={14} />
-                      </button>
+                      </MsgActionButton>
                     ) : null}
                     {onEditUserMessage ? (
-                      <button
+                      <MsgActionButton
+                        label={t("common.edit")}
                         className={styles.msgActionBtn}
                         onClick={() => {
                           setEditText(message.content);
                           setIsEditing(true);
                         }}
-                        title={t("common.edit")}
-                        type="button"
-                        aria-label={t("common.edit")}
                       >
                         <Pencil size={14} />
-                      </button>
+                      </MsgActionButton>
                     ) : null}
                   </div>
                 )}
@@ -1145,7 +1178,8 @@ function MessageBubble({
                   {!isUser && !isStreaming && speechText && (
                     <>
                       <CopyButton text={textContent} />
-                      <button
+                      <MsgActionButton
+                        label={t("voice.readAloud", "朗读")}
                         className={cx(
                           styles.msgActionBtn,
                           speakingId === message.id &&
@@ -1155,38 +1189,33 @@ function MessageBubble({
                           e.stopPropagation();
                           speak(message.id, textContent);
                         }}
-                        title={t("voice.readAloud", "朗读")}
-                        type="button"
                       >
                         <Volume2 size={13} />
-                      </button>
+                      </MsgActionButton>
                     </>
                   )}
                   {!isUser && !isStreaming && onRegenerate && (
-                    <button
+                    <MsgActionButton
+                      label={t("chat.regenerate", "重新生成")}
                       className={styles.msgActionBtn}
                       onClick={() => onRegenerate(message.id)}
-                      title={t("chat.regenerate", "重新生成")}
-                      type="button"
                     >
                       <RotateCcw size={13} />
-                    </button>
+                    </MsgActionButton>
                   )}
                   {!isUser && !isStreaming && onForkAssistantMessage && (
-                    <button
-                      className={styles.msgActionBtn}
-                      onClick={() => onForkAssistantMessage(message.id)}
-                      disabled={forkDisabled}
-                      title={
+                    <MsgActionButton
+                      label={
                         forkDisabled && forkDisabledHint
                           ? forkDisabledHint
                           : t("chat.forkFromHere")
                       }
-                      type="button"
-                      aria-label={t("chat.forkFromHere")}
+                      className={styles.msgActionBtn}
+                      onClick={() => onForkAssistantMessage(message.id)}
+                      disabled={forkDisabled}
                     >
                       <GitFork size={13} />
-                    </button>
+                    </MsgActionButton>
                   )}
                 </div>
               )}

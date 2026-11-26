@@ -9,16 +9,21 @@ This module patches ``URLPattern.matches`` and ``get_environment_proxies``
 once at process start.  Extra compatibility beyond upstream httpx:
 
 - split ``NO_PROXY`` on ``,`` **and** ``;`` (Windows env / ProxyOverride)
-- emit parseable IPv6 CIDR mount keys (``all://[addr]/prefix``) so Client
+- emit parseable IPv6 mount keys for bare and bracketed literals
+  (``::1``, ``[::1]``, ``[2001:db8::]/32``, ``[::1]:8080``) so Client
   construction does not raise ``InvalidURL``
+- skip a malformed ``NO_PROXY`` token instead of failing every client
 - always bypass loopback (``127.0.0.1``, ``::1``, ``localhost``) so macOS
   System Configuration / Windows registry proxies do not capture local servers
 """
 
 from __future__ import annotations
 
+import logging
 from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 _PATCHED_ATTR = "_octop_cidr_no_proxy"
 
@@ -26,6 +31,9 @@ _PATCHED_ATTR = "_octop_cidr_no_proxy"
 # proxy with no exception list.  httpx then proxies loopback (local mock
 # servers, health checks).  curl-style NO_PROXY almost always includes these.
 _LOOPBACK_NO_PROXY = ("127.0.0.1", "::1", "localhost")
+
+# Warn once per bad token: get_environment_proxies() runs for every Client.
+_warned_unparseable: set[str] = set()
 
 
 def split_no_proxy_hosts(raw: str) -> list[str]:
@@ -54,6 +62,36 @@ def _unwrap_ip_literal(hostname: str) -> str:
     return hostname[1:end] + hostname[end + 1 :]
 
 
+def _split_bracketed_port(hostname: str) -> tuple[str, str]:
+    """Split ``[addr]`` / ``[addr]:port`` into the bare token and ``:port`` suffix.
+
+    Anything that is not a bracket-delimited token with an optional numeric
+    port is returned unchanged with an empty suffix.  Brackets are common in
+    curl/Chrome-style ``NO_PROXY`` values, but httpx's host helpers expect the
+    bare address.
+    """
+    if not hostname.startswith("["):
+        return hostname, ""
+    end = hostname.find("]")
+    if end == -1:
+        return hostname, ""
+    suffix = hostname[end + 1 :]
+    if suffix and not (suffix.startswith(":") and suffix[1:].isdigit()):
+        return hostname, ""
+    return hostname[1:end], suffix
+
+
+def _is_parseable_mount_key(key: str) -> bool:
+    """Whether ``httpx.URLPattern`` can parse ``key``; a bad env must not raise."""
+    from httpx import URL, InvalidURL
+
+    try:
+        URL(key)
+    except (InvalidURL, ValueError):
+        return False
+    return True
+
+
 def cidr_network_from_host(hostname: str) -> IPv4Network | IPv6Network | None:
     """Parse a NO_PROXY token as CIDR.  Exact IPs (no ``/``) return None."""
     candidate = _unwrap_ip_literal(hostname.strip())
@@ -75,23 +113,30 @@ def cidr_network_from_mount_pattern(pattern: str) -> IPv4Network | IPv6Network |
 
 
 def no_proxy_mount_key(hostname: str) -> str:
-    """Mount key for one ``NO_PROXY`` token, CIDR-safe for IPv4 and IPv6."""
-    if "://" in hostname:
-        return hostname
-    network = cidr_network_from_host(hostname)
+    """Mount key for one ``NO_PROXY`` token, CIDR-safe for IPv4 and IPv6.
+
+    Bare IPv6 (``::1``) and bracketed IPv6 (``[::1]``, ``[::1]:8080``) are
+    normalized to the ``all://[addr]`` form httpx can parse; non-IP tokens keep
+    the wildcard host matching used by upstream httpx.
+    """
+    token = hostname.strip()
+    if "://" in token:
+        return token
+    network = cidr_network_from_host(token)
     if network is not None:
         if isinstance(network, IPv6Network):
             return f"all://[{network.network_address}]/{network.prefixlen}"
         return f"all://{network.network_address}/{network.prefixlen}"
     from httpx._utils import is_ipv4_hostname, is_ipv6_hostname
 
-    if is_ipv4_hostname(hostname):
-        return f"all://{hostname}"
-    if is_ipv6_hostname(hostname):
-        return f"all://[{hostname}]"
-    if hostname.lower() == "localhost":
-        return f"all://{hostname}"
-    return f"all://*{hostname}"
+    literal, port = _split_bracketed_port(token)
+    if is_ipv4_hostname(literal):
+        return f"all://{literal}{port}"
+    if is_ipv6_hostname(literal):
+        return f"all://[{literal}]{port}"
+    if token.lower() == "localhost":
+        return "all://localhost"
+    return f"all://*{token}"
 
 
 def get_environment_proxies() -> dict[str, str | None]:
@@ -114,6 +159,15 @@ def get_environment_proxies() -> dict[str, str | None]:
             continue
         key = no_proxy_mount_key(hostname)
         if key in seen:
+            continue
+        if not _is_parseable_mount_key(key):
+            if hostname not in _warned_unparseable:
+                _warned_unparseable.add(hostname)
+                logger.warning(
+                    "Ignoring unparseable NO_PROXY entry %r (mount key %r)",
+                    hostname,
+                    key,
+                )
             continue
         seen.add(key)
         mounts[key] = None

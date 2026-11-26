@@ -86,7 +86,7 @@ interface ToolsPanelProps {
   agentId: string | null;
   /** Which tool source to show. Defaults to built-in. */
   source?: "builtin" | "plugin";
-  /** Managed experts only list tools Octop can attach. */
+  /** Managed experts only list tools PinYu AI can attach. */
   managed?: boolean;
 }
 

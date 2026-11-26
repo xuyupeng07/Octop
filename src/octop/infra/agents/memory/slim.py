@@ -22,8 +22,14 @@ logger = logging.getLogger(__name__)
 class MemorySlimCoordinator:
     """One maintenance job per host; graph admission uses the existing idle reservation."""
 
-    def __init__(self, agent_manager: AgentManager) -> None:
+    def __init__(
+        self,
+        agent_manager: AgentManager,
+        *,
+        viewer_user_id: int | None = None,
+    ) -> None:
         self._agent_manager = agent_manager
+        self._viewer_user_id = viewer_user_id
         self.task: asyncio.Task[None] | None = None
         self.agent_id: str | None = None
         self.state: dict[str, Any] = {}
@@ -33,6 +39,11 @@ class MemorySlimCoordinator:
         self._closing = False
         self._remove_directories = False
         self._storage_states: dict[str, dict[str, Any]] = {}
+
+    def _get_agent(self, agent_id: str) -> Any:
+        if self._viewer_user_id is None:
+            return self._agent_manager.get_agent(agent_id)
+        return self._agent_manager.get_agent(agent_id, self._viewer_user_id)
 
     def status(self, agent_id: str) -> dict[str, Any] | None:
         if agent_id in self._chat_states:
@@ -51,7 +62,7 @@ class MemorySlimCoordinator:
         from octop.infra.agents.memory.storage import sqlite_store_is_shared
 
         kind = self._memory_kind(agent_id, locale)
-        memory = self._agent_manager.get_agent(agent_id)._memory_runtime.memory
+        memory = self._get_agent(agent_id)._memory_runtime.memory
         assert memory is not None  # Validated by _memory_kind without yielding.
         if kind == "postgres":
             from octop.infra.agents.memory.thread_cleanup import memory_namespace
@@ -204,7 +215,13 @@ class MemorySlimCoordinator:
                 progress({"phase": "restarting", "report": result})
                 return result
 
-            result = await registry.restore_memory_store(agent_id, memory, operation, locale=locale)
+            result = await registry.restore_memory_store(
+                agent_id,
+                memory,
+                operation,
+                locale=locale,
+                viewer_user_id=self._viewer_user_id,
+            )
             self._update({"phase": "done", "report": result})
         except asyncio.CancelledError:
             self._update({"phase": "failed", "error": tr("memory_slim.interrupted", locale)})
@@ -248,7 +265,7 @@ class MemorySlimCoordinator:
         from octop_memory.storage.backends.sqlite_checkpoint import CompactSqliteSaver
 
         try:
-            agent = self._agent_manager.get_agent(agent_id)
+            agent = self._get_agent(agent_id)
         except OctopError as exc:
             raise ValueError(tr("memory_slim.agent_not_running", locale)) from exc
         memory = getattr(getattr(agent, "_memory_runtime", None), "memory", None)
@@ -270,7 +287,7 @@ class MemorySlimCoordinator:
     def _memory_kind(self, agent_id: str, locale: str) -> str:
         """``sqlite`` or ``postgres`` when the live agent has a memory store."""
         try:
-            agent = self._agent_manager.get_agent(agent_id)
+            agent = self._get_agent(agent_id)
         except OctopError as exc:
             raise ValueError(tr("memory_slim.agent_not_running", locale)) from exc
         memory = getattr(getattr(agent, "_memory_runtime", None), "memory", None)
@@ -313,7 +330,13 @@ class MemorySlimCoordinator:
         if self._closing:
             raise ValueError(tr("memory_slim.not_ready", locale))
         row = self._agent_manager.get_row(agent_id)
-        if user_id <= 0 or row is None or row.user_id != user_id:
+        if user_id <= 0 or row is None:
+            raise ValueError(tr("memory_slim.forbidden", locale))
+        if self._viewer_user_id is not None:
+            if int(user_id) != int(self._viewer_user_id) or row.user_id == user_id:
+                raise ValueError(tr("memory_slim.forbidden", locale))
+            return
+        if row.user_id != user_id:
             raise ValueError(tr("memory_slim.forbidden", locale))
 
     def preview_chat(

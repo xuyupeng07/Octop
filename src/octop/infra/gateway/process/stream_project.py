@@ -92,10 +92,11 @@ async def _project_chunks(
     projection_state: StreamProjectionState | None,
     hitl_coordinator: HitlChannelCoordinator | None,
     hitl_ctx: HitlStreamContext | None,
+    viewer_user_id: int | None = None,
 ) -> AsyncIterator[MessageEvent]:
     loc = normalize_locale(str(locale))
     tool_state = _ToolProjectionState()
-    harness_workspace = harness_workspace_for_agent(agent_manager, agent_id)
+    harness_workspace = harness_workspace_for_agent(agent_manager, agent_id, viewer_user_id)
 
     def _tool_label(raw: str) -> str:
         return tool_display_name(raw, loc)
@@ -239,6 +240,14 @@ def _with_session_auto_approve(
     )
 
 
+def _viewer_user_id_from_request(request: dict[str, Any]) -> int | None:
+    raw = request.get("user") if isinstance(request, dict) else None
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 async def project_stream(
     agent_manager: AgentManager,
     agent_id: str,
@@ -272,6 +281,7 @@ async def project_stream(
         projection_state=projection_state,
         hitl_coordinator=hitl_coordinator,
         hitl_ctx=hitl_ctx,
+        viewer_user_id=_viewer_user_id_from_request(request),
     )
     try:
         async for ev in chunk_stream:
@@ -295,6 +305,7 @@ async def project_resume_stream(
     projection_state: StreamProjectionState | None = None,
     hitl_coordinator: HitlChannelCoordinator | None = None,
     hitl_ctx: HitlStreamContext | None = None,
+    viewer_user_id: int | None = None,
 ) -> AsyncIterator[MessageEvent]:
     source = agent_manager.resume_hitl(agent_id, thread_id, decisions)
     chunks = _with_session_auto_approve(
@@ -314,6 +325,7 @@ async def project_resume_stream(
         projection_state=projection_state,
         hitl_coordinator=hitl_coordinator,
         hitl_ctx=hitl_ctx,
+        viewer_user_id=viewer_user_id,
     )
     try:
         async for ev in chunk_stream:

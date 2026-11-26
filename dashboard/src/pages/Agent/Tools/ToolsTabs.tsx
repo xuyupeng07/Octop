@@ -25,7 +25,7 @@ const TOOL_TABS: TabBarItem<ToolsTab>[] = [
 
 interface ToolsTabsProps {
   agentId: string | null;
-  /** Managed experts only list tools Octop can attach, plus plugin tools. */
+  /** Managed experts only list tools PinYu AI can attach, plus plugin tools. */
   managed?: boolean;
 }
 

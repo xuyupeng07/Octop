@@ -190,9 +190,11 @@ export const TeamCard = memo(function TeamCard({
   const canManage = canManageExpert(agent, user);
   const deleteConfirm = expertDeleteConfirm(agent, t);
   const meta = getStateMeta(localState);
+  const accent = agent.color?.trim() || "#6366f1";
   const friendlyError = formatAgentError(localError, t);
   const cardError = shortAgentError(localError, t);
   const modelConfigError = isAgentModelConfigError(localError);
+  const description = agent.description?.trim() ?? "";
 
   const handleToggle = useCallback(
     async (checked: boolean) => {
@@ -259,7 +261,10 @@ export const TeamCard = memo(function TeamCard({
 
   return (
     <>
-      <div className={cx(styles.agentCard2, styles.teamCard)}>
+      <div
+        className={cx(styles.agentCard2, styles.teamCard)}
+        style={{ "--agent-accent": accent } as React.CSSProperties}
+      >
         <div className={styles.agentCard2Header}>
           <SharedAvatarMark
             shared={agent.is_shared}
@@ -308,11 +313,15 @@ export const TeamCard = memo(function TeamCard({
           )}
         </div>
 
-        {agent.description?.trim() ? (
-          <p className={styles.teamCardDesc} title={agent.description}>
-            {agent.description}
-          </p>
-        ) : null}
+        <p
+          className={cx(
+            styles.teamCardDesc,
+            !description && styles.teamCardDescPlaceholder,
+          )}
+          title={description || undefined}
+        >
+          {description || t("experts.teams.noDescription")}
+        </p>
 
         <div className={styles.teamCardRoster}>
           <span className={styles.teamCardRosterLabel}>

@@ -36,16 +36,34 @@
 }
 
 .agentCard2 {
-  background: var(--fn-bg-primary);
-  border: 1px solid var(--fn-card-border-normal);
+  /* An accent spotlight behind the avatar carries the color without a hard
+     stripe; the tinted hairline keeps the card readable as one object. */
+  background: radial-gradient(
+      190px 150px at 30px 34px,
+      color-mix(
+          in srgb,
+          var(--agent-accent, var(--fn-color-brand)) 12%,
+          transparent
+        )
+        0%,
+      transparent 70%
+    ),
+    var(--fn-bg-primary);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--agent-accent, var(--fn-color-brand)) 18%,
+      var(--fn-card-border-normal)
+    );
   border-radius: var(--fn-radius-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   min-width: 320px;
   min-height: 196px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--fn-shadow-xs);
   transition:
+    border-color 0.2s,
     box-shadow 0.2s,
     transform 0.2s;
 
@@ -54,14 +72,20 @@
   }
 
   &:hover {
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    border-color: color-mix(
+      in srgb,
+      var(--agent-accent, var(--fn-color-brand)) 34%,
+      var(--fn-card-border-normal)
+    );
+    box-shadow:
+      var(--fn-shadow-xs),
+      0 12px 26px -16px color-mix(in srgb, var(
+              --agent-accent,
+              var(--fn-color-brand)
+            )
+            55%, transparent);
     transform: translateY(-1px);
   }
-}
-
-.agentCard2Accent {
-  height: 2px;
-  background: var(--agent-accent, #6366f1);
 }
 
 .agentCard2Header {
@@ -80,6 +104,34 @@
   justify-content: center;
   flex-shrink: 0;
   overflow: hidden;
+  color: var(--agent-accent, var(--fn-color-brand));
+  background: linear-gradient(
+    145deg,
+    color-mix(
+        in srgb,
+        var(--agent-accent, var(--fn-color-brand)) 17%,
+        transparent
+      )
+      0%,
+    color-mix(
+        in srgb,
+        var(--agent-accent, var(--fn-color-brand)) 7%,
+        transparent
+      )
+      100%
+  );
+  box-shadow:
+    inset 0 0 0 1px
+      color-mix(
+        in srgb,
+        var(--agent-accent, var(--fn-color-brand)) 26%,
+        transparent
+      ),
+    0 6px 14px -8px color-mix(in srgb, var(
+            --agent-accent,
+            var(--fn-color-brand)
+          )
+          65%, transparent);
 }
 
 .avatarWithMark {
@@ -465,6 +517,30 @@
   }
 }
 
+.agentCard2MemoryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: var(--fn-radius-sm);
+  border: 1px solid var(--fn-border-primary);
+  background: transparent;
+  cursor: pointer;
+  color: var(--fn-text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    background 0.15s,
+    color 0.15s;
+
+  &:hover {
+    background: var(--fn-sidebar-item-hover);
+    color: var(--fn-text-primary);
+  }
+}
+
 .agentCard2ChatBtn {
   margin-left: auto;
   display: inline-flex;
@@ -490,7 +566,14 @@
 
 /* ── Team card (no fill; roster + badge distinguish from experts) ─ */
 
+.teamCardCell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
 .teamCard {
+  flex: 1 1 auto;
   min-height: 0;
 
   .agentCard2Header {
@@ -499,7 +582,7 @@
   }
 
   .agentCard2Footer {
-    margin-top: 4px;
+    margin-top: auto;
     padding-top: 8px;
   }
 }
@@ -508,8 +591,6 @@
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  color: var(--fn-color-brand);
-  background: var(--fn-color-brand-light, #f5f5f5);
   line-height: 0;
   overflow: hidden;
   flex-shrink: 0;
@@ -541,8 +622,12 @@
   font-weight: 600;
   line-height: 1;
   letter-spacing: 0.02em;
-  color: var(--fn-color-brand);
-  background: var(--fn-color-brand-light, #f5f5f5);
+  color: var(--agent-accent, var(--fn-color-brand));
+  background: color-mix(
+    in srgb,
+    var(--agent-accent, var(--fn-color-brand)) 10%,
+    transparent
+  );
   white-space: nowrap;
 }
 
@@ -555,18 +640,27 @@
 }
 
 .teamCardChatBtn {
-  color: var(--fn-color-brand);
-  border-color: color-mix(in srgb, var(--fn-color-brand) 32%, transparent);
+  color: var(--agent-accent, var(--fn-color-brand));
+  border-color: color-mix(
+    in srgb,
+    var(--agent-accent, var(--fn-color-brand)) 32%,
+    transparent
+  );
 }
 
 .teamCardDesc {
   font-size: 12px;
   color: var(--fn-text-secondary);
   line-height: 1.5;
+  min-height: 18px;
   margin: 0 16px 8px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.teamCardDescPlaceholder {
+  color: var(--fn-text-tertiary);
 }
 
 .teamCardRoster {
@@ -1064,8 +1158,25 @@
 }
 
 .expertTemplateCard {
-  background: var(--fn-bg-primary);
-  border: 2px solid var(--fn-card-border-normal);
+  /* Same ambient accent language as the expert/team cards: color lives in a
+     soft spotlight and a tinted hairline, never a hard 2px stripe. */
+  background: radial-gradient(
+      190px 150px at 30px 34px,
+      color-mix(
+          in srgb,
+          var(--expert-accent, var(--fn-color-brand)) 12%,
+          transparent
+        )
+        0%,
+      transparent 70%
+    ),
+    var(--fn-bg-primary);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--expert-accent, var(--fn-color-brand)) 18%,
+      var(--fn-card-border-normal)
+    );
   border-radius: var(--fn-radius-lg);
   padding: 20px;
   display: flex;
@@ -1074,21 +1185,26 @@
   min-height: 168px;
   cursor: pointer;
   position: relative;
+  box-shadow: var(--fn-shadow-xs);
   transition:
     border-color 0.2s,
-    background 0.2s,
     transform 0.2s,
     box-shadow 0.2s;
 
   &:hover {
-    border-color: var(--expert-accent, var(--fn-color-brand));
-    background: color-mix(
+    border-color: color-mix(
       in srgb,
-      var(--expert-accent, var(--fn-color-brand)) 4%,
-      var(--fn-bg-primary)
+      var(--expert-accent, var(--fn-color-brand)) 34%,
+      var(--fn-card-border-normal)
     );
-    transform: translateY(-2px);
-    box-shadow: var(--fn-shadow-brand-lg, 0 8px 24px rgba(0, 0, 0, 0.12));
+    transform: translateY(-1px);
+    box-shadow:
+      var(--fn-shadow-xs),
+      0 12px 26px -16px color-mix(in srgb, var(
+              --expert-accent,
+              var(--fn-color-brand)
+            )
+            55%, transparent);
   }
 
   &:active {
@@ -1246,6 +1362,38 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+
+/* Same jewel chip as the expert/team cards, sized for market cards. */
+.marketCardIcon {
+  color: var(--expert-accent, var(--fn-color-brand));
+  background: linear-gradient(
+    145deg,
+    color-mix(
+        in srgb,
+        var(--expert-accent, var(--fn-color-brand)) 17%,
+        transparent
+      )
+      0%,
+    color-mix(
+        in srgb,
+        var(--expert-accent, var(--fn-color-brand)) 7%,
+        transparent
+      )
+      100%
+  );
+  box-shadow:
+    inset 0 0 0 1px
+      color-mix(
+        in srgb,
+        var(--expert-accent, var(--fn-color-brand)) 26%,
+        transparent
+      ),
+    0 6px 14px -8px color-mix(in srgb, var(
+            --expert-accent,
+            var(--fn-color-brand)
+          )
+          65%, transparent);
 }
 
 .marketCardHeaderFeatured {
@@ -2572,6 +2720,26 @@
   &:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+  }
+}
+
+.tableMemoryBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: var(--fn-radius-sm);
+  border: 1px solid var(--fn-border-primary);
+  background: transparent;
+  cursor: pointer;
+  color: var(--fn-text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+
+  &:hover {
+    background: var(--fn-sidebar-item-hover);
+    color: var(--fn-text-primary);
   }
 }
 

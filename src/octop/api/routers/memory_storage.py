@@ -7,7 +7,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
-from octop.api.common.agent import require_agent_owner_row
+from octop.api.common.agent import require_agent_row
 from octop.api.deps import current_user, get_server, require_permission
 from octop.infra.utils.locale import resolve_request_locale
 
@@ -15,6 +15,16 @@ router = APIRouter(
     prefix="/agents/{agent_id}/memory/storage",
     dependencies=[Depends(require_permission("memory"))],
 )
+
+
+async def _storage_scope(server: Any, agent_id: str, user: Any) -> tuple[Any, int, Any]:
+    """Validate agent access and return the caller's private storage coordinator."""
+    row = require_agent_row(agent_id, user=user, as_user=None, server=server)
+    viewer_id = int(getattr(user, "id", 0))
+    registry = server.app_runtime.agent_registry
+    if row.user_id is None or int(row.user_id) != viewer_id:
+        await registry.ensure_viewer_runtime(agent_id, viewer_id)
+    return row, viewer_id, registry.memory_slim_for(agent_id, viewer_id)
 
 
 class StorageTableCheck(BaseModel):
@@ -150,11 +160,9 @@ async def backups(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> Any:
-    require_agent_owner_row(agent_id, user=user, as_user=None, server=server)
+    _row, _viewer_id, coordinator = await _storage_scope(server, agent_id, user)
     try:
-        return await server.app_runtime.agent_registry.memory_slim.backups(
-            agent_id, locale=resolve_request_locale(request)
-        )
+        return await coordinator.backups(agent_id, locale=resolve_request_locale(request))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -172,10 +180,10 @@ async def delete_backup(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> Response:
-    row = require_agent_owner_row(agent_id, user=user, as_user=None, server=server)
+    _row, viewer_id, coordinator = await _storage_scope(server, agent_id, user)
     try:
-        await server.app_runtime.agent_registry.memory_slim.delete_backup(
-            agent_id, row.user_id or 0, body.backup_id, locale=resolve_request_locale(request)
+        await coordinator.delete_backup(
+            agent_id, viewer_id, body.backup_id, locale=resolve_request_locale(request)
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -198,12 +206,12 @@ async def restore(
 ) -> Any:
     from octop.api.common.memory_client import invalidate_cached_memory
 
-    row = require_agent_owner_row(agent_id, user=user, as_user=None, server=server)
+    _row, viewer_id, coordinator = await _storage_scope(server, agent_id, user)
     try:
-        result = server.app_runtime.agent_registry.memory_slim.start_restore(
-            agent_id, row.user_id or 0, body.backup_id, locale=resolve_request_locale(request)
+        result = coordinator.start_restore(
+            agent_id, viewer_id, body.backup_id, locale=resolve_request_locale(request)
         )
-        invalidate_cached_memory(agent_id)
+        invalidate_cached_memory(agent_id, viewer_id)
         return result
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -220,11 +228,9 @@ async def check_storage(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> Any:
-    require_agent_owner_row(agent_id, user=user, as_user=None, server=server)
+    _row, _viewer_id, coordinator = await _storage_scope(server, agent_id, user)
     try:
-        return await server.app_runtime.agent_registry.memory_slim.inspect_storage(
-            agent_id, locale=resolve_request_locale(request)
-        )
+        return await coordinator.inspect_storage(agent_id, locale=resolve_request_locale(request))
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -239,8 +245,8 @@ async def maintenance_status(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> Any:
-    require_agent_owner_row(agent_id, user=user, as_user=None, server=server)
-    return server.app_runtime.agent_registry.memory_slim.storage_status(agent_id)
+    _row, _viewer_id, coordinator = await _storage_scope(server, agent_id, user)
+    return coordinator.storage_status(agent_id)
 
 
 @router.post(
@@ -256,10 +262,10 @@ async def start_maintenance(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> Any:
-    row = require_agent_owner_row(agent_id, user=user, as_user=None, server=server)
+    _row, viewer_id, coordinator = await _storage_scope(server, agent_id, user)
     try:
-        return server.app_runtime.agent_registry.memory_slim.start_current(
-            agent_id, row.user_id or 0, locale=resolve_request_locale(request)
+        return coordinator.start_current(
+            agent_id, viewer_id, locale=resolve_request_locale(request)
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

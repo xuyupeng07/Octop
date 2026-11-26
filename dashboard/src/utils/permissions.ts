@@ -1,5 +1,7 @@
 /** Client-side helpers mirroring backend ``user_has_permission``. */
 
+import { MBTI_UI_ENABLED } from "../config/features";
+
 export type PermissionHolder = {
   role: "admin" | "user" | string;
   permissions?: string[] | null;
@@ -23,7 +25,7 @@ export const PERM = {
     "subagents",
     "tools",
     "agent_plugins",
-    "mbti",
+    ...(MBTI_UI_ENABLED ? ["mbti"] : []),
     "memory",
   ],
   channels: ["channels"],

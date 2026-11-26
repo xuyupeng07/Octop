@@ -18,12 +18,13 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from octop.api.common.agent import require_agent_owner_row
+from octop.api.common.agent import require_agent_row
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
 from octop.api.common.content_disposition import content_disposition
 from octop.api.common.memory_client import memory_db_path_for_cfg, memory_namespace
 from octop.api.deps import current_user, get_server, require_permission
 from octop.infra.agents.memory.backend import open_memory_kwargs
+from octop.infra.agents.workspace.scopes import viewer_runtime_key
 from octop.infra.errors import ErrorCode, OctopError
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,49 @@ def _agent_config_dict(server: Any, agent_id: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _portable_scope(
+    server: Any,
+    agent_id: str,
+    user: Any,
+    as_user: int | None,
+) -> tuple[dict[str, Any], Path, Path, str, Any]:
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    if as_user is not None and int(as_user) != int(getattr(user, "id", 0)):
+        raise OctopError(ErrorCode.FORBIDDEN, "memory is private to each user")
+    owner_id = getattr(row, "user_id", None)
+    viewer_id = int(getattr(user, "id", 0))
+    scope_agent_id = (
+        agent_id
+        if owner_id is not None and int(owner_id) == viewer_id
+        else viewer_runtime_key(agent_id, viewer_id)
+    )
+    workspace = resolve_agent_workspace_dir(
+        server, agent_id, None if scope_agent_id == agent_id else viewer_id
+    )
+    cfg = _agent_config_dict(server, agent_id)
+    db_path = memory_db_path_for_cfg(workspace, cfg)
+    return cfg, workspace, db_path, memory_namespace(scope_agent_id), row
+
+
+def _refuse_postgres_scope(
+    server: Any, workspace: Path, cfg: dict[str, Any], scope_id: str
+) -> None:
+    _ns, backend, _cfg = open_memory_kwargs(
+        agent_id=scope_id,
+        cfg=cfg,
+        octop_config=server.services.config,
+        workspace_dir=workspace,
+    )
+    if backend == "postgres":
+        raise OctopError(
+            ErrorCode.SLASH_BAD_ARGS,
+            "portable memory pack/adopt only supports sqlite memory backends; "
+            "this scope's memory lives in shared PostgreSQL tables (isolated by "
+            "namespace), so there is no per-agent file to pack.",
+            status=501,
+        )
 
 
 def _refuse_postgres_portable(server: Any, agent_id: str) -> None:
@@ -128,18 +172,13 @@ async def pack_agent_memory(
     as_user: int | None = Query(default=None),
 ) -> StreamingResponse:
     """Package the agent's memory into a .hmpkg file and serve it as a download attachment."""
-    require_agent_owner_row(agent_id, user=user, as_user=as_user, server=server)
-    _refuse_postgres_portable(server, agent_id)
+    cfg, _workspace, db_path, ns, _row = _portable_scope(server, agent_id, user, as_user)
+    _refuse_postgres_scope(server, _workspace, cfg, ns)
 
     try:
         from octop_memory.operations.migration.portable import pack
         from octop_memory.operations.migration.portable.models import SourceInfo
         from octop_memory.operations.migration.portable.sources import _probe_db
-
-        # Resolve the agent's db path and namespace
-        workspace = resolve_agent_workspace_dir(server, agent_id)
-        db_path = memory_db_path_for_cfg(workspace, _agent_config_dict(server, agent_id))
-        ns = memory_namespace(agent_id)
 
         # Build SourceInfo
         sources = _probe_db(db_path, "agent")
@@ -209,8 +248,11 @@ async def adopt_agent_memory(
     as_user: int | None = Query(default=None),
 ) -> JSONResponse:
     """Upload a .hmpkg file and import it into the target host."""
-    require_agent_owner_row(agent_id, user=user, as_user=as_user, server=server)
-    _refuse_postgres_portable(server, agent_id)
+    cfg, _workspace, db_path, ns, _row = _portable_scope(server, agent_id, user, as_user)
+    _refuse_postgres_scope(server, _workspace, cfg, ns)
+    await server.app_runtime.agent_registry.refresh_viewer_runtime(
+        agent_id, int(getattr(user, "id", 0))
+    )
 
     try:
         from octop_memory.operations.migration.portable import adopt
@@ -226,7 +268,8 @@ async def adopt_agent_memory(
             summary = adopt(
                 tmp_path,
                 target_host,
-                target_namespace=target_namespace,
+                target_namespace=target_namespace or ns,
+                target_db_path=db_path,
                 on_conflict=on_conflict,
                 host_rewrite=host_rewrite,
                 dry_run=dry_run,
@@ -260,15 +303,11 @@ async def doctor_agent_memory(
     as_user: int | None = Query(default=None),
 ) -> JSONResponse:
     """Run a health check against the target db."""
-    require_agent_owner_row(agent_id, user=user, as_user=as_user, server=server)
-    _refuse_postgres_portable(server, agent_id)
+    cfg, _workspace, db_path, ns, _row = _portable_scope(server, agent_id, user, as_user)
+    _refuse_postgres_scope(server, _workspace, cfg, ns)
 
     try:
         from octop_memory.operations.migration.portable import doctor
-
-        # Resolve the agent's db path
-        workspace = resolve_agent_workspace_dir(server, agent_id)
-        db_path = memory_db_path_for_cfg(workspace, _agent_config_dict(server, agent_id))
 
         # Handle the optional comparison package
         compare_path: Path | None = None

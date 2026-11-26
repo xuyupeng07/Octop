@@ -4,7 +4,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   makeAtom,
@@ -768,10 +768,10 @@ describe("Conversation list actions", () => {
     fireEvent.click(screen.getByText("page 2"));
     expect(screen.getByTestId("page")).toHaveTextContent(/^2$/);
     fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
-    render(<>{mocks.confirmDelete.mock.calls[0][0].footer}</>);
+    const dialog = render(<>{mocks.confirmDelete.mock.calls[0][0].footer}</>);
     await act(async () =>
       fireEvent.click(
-        screen.getByRole("button", { name: "chat.deleteSessionOnly" }),
+        within(dialog.container).getByRole("button", { name: "common.delete" }),
       ),
     );
     await act(async () => rerender(<ConversationRecords agentId="B" />));

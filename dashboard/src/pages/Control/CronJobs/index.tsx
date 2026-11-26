@@ -167,16 +167,30 @@ function CronJobsPage() {
     setDrawerOpen(true);
   };
 
-  const handleDelete = (jobId: string) => {
+  const handleDelete = (job: CronJob) => {
     showConfirmModal(
       {
         title: t("cronJobs.confirmDelete"),
-        content: t("cronJobs.deleteConfirm"),
+        content: job.enabled ? (
+          <>
+            <div>{t("cronJobs.deleteConfirm")}</div>
+            <div
+              style={{
+                marginTop: 8,
+                color: "var(--fn-color-warning-text)",
+              }}
+            >
+              {t("cronJobs.deleteConfirmEnabled")}
+            </div>
+          </>
+        ) : (
+          t("cronJobs.deleteConfirm")
+        ),
         okText: t("common.delete"),
         okType: "primary",
         cancelText: t("common.cancel"),
         onOk: async () => {
-          await deleteJob(jobId);
+          await deleteJob(job.id);
         },
       },
       { isMobile },

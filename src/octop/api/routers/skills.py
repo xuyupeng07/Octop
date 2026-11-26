@@ -68,6 +68,7 @@ from octop.infra.skills.skill_transfer import (
     copy_workspace_skill_to_workspace,
     read_workspace_skill_files,
 )
+from octop.infra.skills.visibility import filter_admin_only_skills, is_admin_only_skill
 from octop.infra.utils.frontmatter import parse_frontmatter
 from octop.infra.utils.locale import Locale, resolve_request_locale
 
@@ -144,6 +145,14 @@ def _valid_skillhub_icon_url(value: str) -> bool:
     from octop.infra.skills.install import valid_skillhub_icon_url  # noqa: PLC0415
 
     return valid_skillhub_icon_url(value)
+
+
+def _guard_admin_only_skill_access(user: Any, name: str) -> None:
+    """Behave as if an admin-only skill does not exist for regular users."""
+    if bool(getattr(user, "is_admin", False)):
+        return
+    if is_admin_only_skill(name):
+        raise OctopError(ErrorCode.NOT_FOUND, f"skill {name!r} not found")
 
 
 def _skill_manifest_path(name: str, kind: str, workspace: Any) -> str:
@@ -255,14 +264,21 @@ async def list_skills(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
-    await _ctx(agent_id, user=user, as_user=as_user, server=server, owner_only=False)
+    """Read-only skill list for the owner, admins, and shared-expert viewers.
+
+    Shared viewers see the expert's skill catalog in the read-only profile
+    drawer; mutations, detail, and export stay owner-only.
+    """
     assert server.app_runtime is not None
-    return cast(
-        list[dict[str, Any]],
-        await server.app_runtime.agent_registry.list_skill_summaries(
-            agent_id,
-            locale=resolve_request_locale(request),
-        ),
+    registry = server.app_runtime.agent_registry
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    rows = await registry.list_skill_summaries(
+        agent_id,
+        locale=resolve_request_locale(request),
+    )
+    return filter_admin_only_skills(
+        rows,
+        include_admin_only=bool(getattr(user, "is_admin", False)),
     )
 
 
@@ -462,6 +478,7 @@ async def push_workspace_skill_to_package(
     server: Any = Depends(get_server),
 ) -> dict[str, str]:
     ctx = await _ctx(agent_id, user=user, as_user=as_user, server=server)
+    _guard_admin_only_skill_access(user, name)
     store = _skill_package_store(server)
     row = store.repo.get(body.package_id)
     if row is None:
@@ -499,12 +516,13 @@ async def get_skill(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
+    _guard_admin_only_skill_access(user, name)
     ctx = await _ctx(
         agent_id,
         user=user,
         as_user=as_user,
         server=server,
-        owner_only=False,
+        owner_only=True,
     )
     resolved = await _resolve_skill(ctx.workspace, name)
     if resolved is None:
@@ -548,6 +566,7 @@ async def export_skill_zip(
     user: Any = Depends(require_permission("skills")),
     server: Any = Depends(get_server),
 ) -> Response:
+    _guard_admin_only_skill_access(user, name)
     ctx = await _ctx(agent_id, user=user, as_user=as_user, server=server)
     locale = resolve_request_locale(request)
     try:
@@ -589,6 +608,8 @@ async def export_skills_zip(
     ctx = await _ctx(agent_id, user=user, as_user=as_user, server=server)
     locale = resolve_request_locale(request)
     slugs = list(dict.fromkeys(body.slugs))
+    for slug in slugs:
+        _guard_admin_only_skill_access(user, slug)
     try:
         packed: list[tuple[str, list[tuple[str, bytes]]]] = []
         for slug in slugs:
@@ -689,6 +710,7 @@ async def create_skill(
         raise OctopError(ErrorCode.SLASH_BAD_ARGS, str(exc)) from exc
     except SkillPackageError:
         raise OctopError(ErrorCode.NOT_FOUND, "invalid skill name") from None
+    _guard_admin_only_skill_access(user, name)
     await _guard_package_only_skill_write(ctx.workspace, ctx.config, server, name, user)
     # Conflict check must use SKILL.md — ZIP payloads often list siblings first,
     # and soft-delete only marks the manifest (leaving sibling files behind).
@@ -743,6 +765,7 @@ async def update_skill(
     except SkillPackageError:
         raise OctopError(ErrorCode.NOT_FOUND, "invalid skill name") from None
 
+    _guard_admin_only_skill_access(user, slug)
     await _guard_package_only_skill_write(ctx.workspace, ctx.config, server, slug, user)
     existing = await _aread_text(ctx.workspace, f"skills/{slug}/SKILL.md")
     if existing is None:
@@ -829,6 +852,7 @@ async def copy_skill_from_agent(
     if source is None:
         raise OctopError(ErrorCode.NOT_FOUND, "source workspace not found")
     locale = resolve_request_locale(request)
+    _guard_admin_only_skill_access(user, body.slug)
     try:
         slug = validate_skill_slug(body.slug)
         copied_identity_keys = set(await _skill_disable_keys(dest, slug))
@@ -888,6 +912,7 @@ async def import_skill_from_url(
             bundle_url=bundle_url,
             version=body.version,
         )
+        _guard_admin_only_skill_access(user, package.slug)
         await _guard_package_only_skill_write(ctx.workspace, ctx.config, server, package.slug, user)
         await commit_skill_install(
             target,
@@ -953,6 +978,7 @@ async def delete_skill(
         slug = validate_skill_slug(name)
     except SkillPackageError:
         raise OctopError(ErrorCode.NOT_FOUND, "invalid skill name") from None
+    _guard_admin_only_skill_access(user, slug)
     await _guard_package_only_skill_write(ctx.workspace, ctx.config, server, slug, user)
     resolved = await _resolve_skill(ctx.workspace, slug)
     if resolved is None:
@@ -1011,6 +1037,7 @@ async def enable_skill(
     user: Any = Depends(require_permission("skills")),
     server: Any = Depends(get_server),
 ) -> None:
+    _guard_admin_only_skill_access(user, name)
     ctx = await _ctx(agent_id, user=user, as_user=as_user, server=server)
     disabled = _disabled_set(ctx.config)
     keys = await _skill_disable_keys(ctx, name)
@@ -1027,6 +1054,7 @@ async def disable_skill(
     user: Any = Depends(require_permission("skills")),
     server: Any = Depends(get_server),
 ) -> None:
+    _guard_admin_only_skill_access(user, name)
     ctx = await _ctx(agent_id, user=user, as_user=as_user, server=server)
     disabled = _disabled_set(ctx.config)
     disabled |= await _skill_disable_keys(ctx, name)
@@ -1180,6 +1208,7 @@ async def hub_install_skill(
             status_code=400,
             detail="skill_name is required and must not contain path separators or start with .",
         ) from None
+    _guard_admin_only_skill_access(user, skill_name)
     display_name = (body.display_name or "").strip()
     icon_url = (body.icon_url or "").strip()
     label = (

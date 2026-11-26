@@ -1,4 +1,5 @@
 import { CornerDownLeft, Paperclip, Pencil, X } from "lucide-react";
+import { Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import type { QueuedChatItem } from "../hooks/useChatMessageQueue";
 import styles from "../index.module.less";
@@ -68,34 +69,40 @@ export default function ChatQueuedMessages({
             </div>
             <div className={styles.queuedMessageActions}>
               {canSteer ? (
+                <Tooltip
+                  title={t("chat.steer.action", "Steer")}
+                  mouseEnterDelay={0.35}
+                >
+                  <button
+                    type="button"
+                    className={styles.queuedMessageIconBtn}
+                    onClick={() => onSteer?.(item.id)}
+                    aria-label={t("chat.steer.action", "Steer")}
+                  >
+                    <CornerDownLeft size={14} aria-hidden />
+                  </button>
+                </Tooltip>
+              ) : null}
+              <Tooltip title={t("chat.queue.reclaim")} mouseEnterDelay={0.35}>
                 <button
                   type="button"
                   className={styles.queuedMessageIconBtn}
-                  onClick={() => onSteer?.(item.id)}
-                  title={t("chat.steer.hint")}
-                  aria-label={t("chat.steer.action", "Steer")}
+                  onClick={() => onReclaim(item.id)}
+                  aria-label={t("chat.queue.reclaim")}
                 >
-                  <CornerDownLeft size={14} aria-hidden />
+                  <Pencil size={14} />
                 </button>
-              ) : null}
-              <button
-                type="button"
-                className={styles.queuedMessageIconBtn}
-                onClick={() => onReclaim(item.id)}
-                aria-label={t("chat.queue.reclaim")}
-                title={t("chat.queue.reclaim")}
-              >
-                <Pencil size={14} />
-              </button>
-              <button
-                type="button"
-                className={styles.queuedMessageIconBtn}
-                onClick={() => onRemove(item.id)}
-                aria-label={t("chat.queue.remove")}
-                title={t("chat.queue.remove")}
-              >
-                <X size={14} />
-              </button>
+              </Tooltip>
+              <Tooltip title={t("chat.queue.remove")} mouseEnterDelay={0.35}>
+                <button
+                  type="button"
+                  className={styles.queuedMessageIconBtn}
+                  onClick={() => onRemove(item.id)}
+                  aria-label={t("chat.queue.remove")}
+                >
+                  <X size={14} />
+                </button>
+              </Tooltip>
             </div>
           </div>
         );

@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../../config/features", () => ({
+  CLOUD_COLLAB_UI_ENABLED: true,
+}));
+
 import { matchesChatNavScope } from "./chatNavScope";
 
 const localExpert = { agent_id: "e1", kind: "expert" };

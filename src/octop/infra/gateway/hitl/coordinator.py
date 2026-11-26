@@ -536,6 +536,7 @@ class HitlChannelCoordinator:
             projection_state=state,
             hitl_coordinator=self,
             hitl_ctx=hitl_ctx,
+            viewer_user_id=record.user_id,
         )
         try:
             async for ev in resume_stream:
@@ -699,6 +700,7 @@ class HitlChannelCoordinator:
                 projection_state=projection_state,
                 hitl_coordinator=self,
                 hitl_ctx=hitl_ctx,
+                viewer_user_id=getattr(getattr(ctx, "user", None), "id", None),
             )
             try:
                 async for ev in resume_stream:

@@ -541,14 +541,16 @@ export default function ChatInputActionsRow({
   const reasoningMenu = reasoningModelCapability ? (
     <div className={styles.reasoningMenuPanel}>
       <div className={styles.reasoningMenuHeader}>
-        <button
-          type="button"
-          className={styles.reasoningMenuBack}
-          onClick={() => setReasoningModelRef(null)}
-          aria-label={t("common.back", "返回")}
-        >
-          <ChevronLeft size={16} />
-        </button>
+        <Tooltip title={t("common.back", "返回")} placement="bottom">
+          <button
+            type="button"
+            className={styles.reasoningMenuBack}
+            onClick={() => setReasoningModelRef(null)}
+            aria-label={t("common.back", "返回")}
+          >
+            <ChevronLeft size={16} />
+          </button>
+        </Tooltip>
         <Tooltip
           title={reasoningModel ? modelOptionLabel(reasoningModel) : ""}
           mouseEnterDelay={0.4}

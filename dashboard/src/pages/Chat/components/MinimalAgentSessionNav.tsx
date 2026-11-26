@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Dropdown } from "antd";
+import { Dropdown, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import {
   ChevronRight,
@@ -123,10 +123,7 @@ interface MinimalAgentSessionNavProps {
   onAgentSelect: (agentId: string) => void;
   /** Start a fresh (unsaved) chat with the given expert. */
   onNewChat: (agentId: string) => void;
-  onDeleteActive: (
-    id: string,
-    compact: boolean,
-  ) => void | Promise<boolean | null | void>;
+  onDeleteActive: (id: string) => void | Promise<boolean | null | void>;
   onRenameActive: (id: string, name: string) => void;
   onPinActive: (id: string, pinned: boolean) => void;
   onFork: (id: string, agentId?: string | null) => void;
@@ -152,10 +149,7 @@ const PreviewSessionRow = memo(function PreviewSessionRow({
   isActive: boolean;
   workStatus: SessionWorkStatus;
   onSelect: (id: string) => void;
-  onDelete: (
-    id: string,
-    compact: boolean,
-  ) => void | Promise<boolean | null | void>;
+  onDelete: (id: string) => void | Promise<boolean | null | void>;
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onFork: (id: string) => void;
@@ -251,9 +245,7 @@ const PreviewSessionRow = memo(function PreviewSessionRow({
           danger: true,
           onClick: ({ domEvent }) => {
             domEvent.stopPropagation();
-            confirmDeleteConversation(t, (compact) =>
-              onDelete(session.id, compact),
-            );
+            confirmDeleteConversation(t, () => onDelete(session.id));
           },
         },
       ]
@@ -319,14 +311,16 @@ const PreviewSessionRow = memo(function PreviewSessionRow({
               trigger={["click"]}
               placement="bottomRight"
             >
-              <button
-                type="button"
-                className={styles.sessionRowMore}
-                aria-label={t("common.more", "More")}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <MoreHorizontal size={15} />
-              </button>
+              <Tooltip title={t("common.more", "More")} mouseEnterDelay={0.35}>
+                <button
+                  type="button"
+                  className={styles.sessionRowMore}
+                  aria-label={t("common.more", "More")}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <MoreHorizontal size={15} />
+                </button>
+              </Tooltip>
             </Dropdown>
           ) : null}
         </>
@@ -640,14 +634,14 @@ export default function MinimalAgentSessionNav({
   );
 
   const handleDelete = useCallback(
-    async (agentId: string, sessionId: string, compact: boolean) => {
+    async (agentId: string, sessionId: string) => {
       if (agentId === activeAgentId) {
-        const deleted = await onDeleteActive(sessionId, compact);
+        const deleted = await onDeleteActive(sessionId);
         if (deleted !== true) return deleted;
         patchLocal(agentId, (prev) => prev.filter((s) => s.id !== sessionId));
         return true;
       }
-      const deleted = await deleteConversation(agentId, sessionId, compact, t);
+      const deleted = await deleteConversation(agentId, sessionId, t);
       if (deleted !== true) return deleted;
       patchLocal(agentId, (prev) => prev.filter((s) => s.id !== sessionId));
       return true;
@@ -792,25 +786,35 @@ export default function MinimalAgentSessionNav({
           <section key={block.key} className={styles.minimalAgentSection}>
             <div className={styles.minimalAgentHeader}>
               <span className={styles.minimalAgentIconSlot}>
-                <button
-                  type="button"
-                  className={styles.minimalAgentChevronBtn}
-                  aria-expanded={expanded}
-                  aria-label={
+                <Tooltip
+                  title={
                     expanded ? t("nav.collapseSidebar") : t("nav.expandSidebar")
                   }
-                  onClick={() => toggleFolder(agent.agent_id)}
+                  placement="right"
+                  mouseEnterDelay={0.35}
                 >
-                  <ChevronRight
-                    size={14}
-                    strokeWidth={2}
-                    className={cx(
-                      styles.minimalAgentChevron,
-                      expanded && styles.minimalAgentChevronOpen,
-                    )}
-                    aria-hidden
-                  />
-                </button>
+                  <button
+                    type="button"
+                    className={styles.minimalAgentChevronBtn}
+                    aria-expanded={expanded}
+                    aria-label={
+                      expanded
+                        ? t("nav.collapseSidebar")
+                        : t("nav.expandSidebar")
+                    }
+                    onClick={() => toggleFolder(agent.agent_id)}
+                  >
+                    <ChevronRight
+                      size={14}
+                      strokeWidth={2}
+                      className={cx(
+                        styles.minimalAgentChevron,
+                        expanded && styles.minimalAgentChevronOpen,
+                      )}
+                      aria-hidden
+                    />
+                  </button>
+                </Tooltip>
               </span>
               <button
                 type="button"
@@ -885,9 +889,7 @@ export default function MinimalAgentSessionNav({
                           liveWorkingIds,
                         )}
                         onSelect={(id) => onSelect(id, agent.agent_id)}
-                        onDelete={(id, compact) =>
-                          handleDelete(agent.agent_id, id, compact)
-                        }
+                        onDelete={(id) => handleDelete(agent.agent_id, id)}
                         onRename={(id, name) =>
                           handleRename(agent.agent_id, id, name)
                         }

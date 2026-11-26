@@ -14,24 +14,264 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTranslation } from "react-i18next";
+import { Tooltip } from "antd";
 import cx from "classnames";
+import { Camera, Check, Copy, FileDown, ImageDown } from "lucide-react";
 import {
   AuthFileDownloadLink,
   isAuthDownloadHref,
 } from "../AuthFileDownloadLink";
 import { isShellLanguage } from "../../utils/shellCodeBlock";
 import { copyText } from "../../utils/copyText";
+import { message } from "../../utils/antdMessage";
+import {
+  captureBlockAsPng,
+  copyPngToClipboard,
+} from "../../utils/elementImage";
+import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
+import { svgDownloadMarkup, tableToCsv } from "./exporters";
 import { loadMermaid } from "./mermaidLoader";
 import { HighlightedCode } from "./syntaxHighlight";
 import { useMathPlugins } from "./mathPlugins";
 import { stabilizeStreamingMarkdown } from "./stabilizeStreamingMarkdown";
 import styles from "./index.module.less";
 
+/* ---- Shared toolbar for exportable blocks (code, tables, Mermaid) ---- */
+function useBlockExport(baseName: string) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const copyImage = useCallback(
+    async (element: Element, backgroundColor?: string) => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        let blob: Blob;
+        try {
+          blob = await captureBlockAsPng(element, { backgroundColor });
+        } catch {
+          message.error(t("markdown.imageExportFailed"));
+          return;
+        }
+        if (await copyPngToClipboard(blob)) {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1600);
+          message.success(t("markdown.imageCopied"));
+        } else {
+          message.error(t("markdown.imageCopyFailed"));
+        }
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, t],
+  );
+
+  const downloadImage = useCallback(
+    async (element: Element, backgroundColor?: string) => {
+      if (busy) return;
+      setBusy(true);
+      try {
+        let blob: Blob;
+        try {
+          blob = await captureBlockAsPng(element, { backgroundColor });
+        } catch {
+          message.error(t("markdown.imageExportFailed"));
+          return;
+        }
+        try {
+          await saveBlobAsFile(blob, `${baseName}.png`);
+        } catch {
+          message.error(t("markdown.downloadFailed"));
+        }
+      } finally {
+        setBusy(false);
+      }
+    },
+    [baseName, busy, t],
+  );
+
+  return { busy, copied, copyImage, downloadImage };
+}
+
+function BlockToolbar({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={styles.blockToolbar}>
+      <span className={styles.blockToolbarLabel}>{label}</span>
+      <div className={styles.blockActions}>{children}</div>
+    </div>
+  );
+}
+
+function BlockActionButton({
+  icon,
+  label,
+  onClick,
+  disabled,
+  highlight,
+}: {
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  highlight?: boolean;
+}) {
+  return (
+    <Tooltip title={label} mouseEnterDelay={0.3}>
+      {/* A wrapper keeps the tooltip working while the button is disabled. */}
+      <span className={styles.blockActionTip}>
+        <button
+          type="button"
+          className={cx(
+            styles.blockActionBtn,
+            highlight && styles.blockActionBtnActive,
+          )}
+          onClick={onClick}
+          disabled={disabled}
+          aria-label={label}
+        >
+          {icon}
+        </button>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** Render a block (or its source) as a PNG and copy it to the clipboard. */
+function CopyImageButton({
+  onClick,
+  disabled,
+  busy,
+  copied,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  busy: boolean;
+  copied: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <BlockActionButton
+      icon={
+        copied ? (
+          <Check size={14} aria-hidden />
+        ) : (
+          <Camera size={14} aria-hidden />
+        )
+      }
+      label={t("markdown.copyImage")}
+      onClick={onClick}
+      disabled={disabled || busy}
+      highlight={copied}
+    />
+  );
+}
+
+/** Copy the text/source of a block (code, Mermaid script, Markdown table). */
+function CopySourceButton({ source }: { source: string }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    if (!(await copyText(source))) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1600);
+  };
+
+  return (
+    <BlockActionButton
+      icon={
+        copied ? (
+          <Check size={14} aria-hidden />
+        ) : (
+          <Copy size={14} aria-hidden />
+        )
+      }
+      label={t("markdown.copySource")}
+      onClick={() => void handleCopy()}
+      highlight={copied}
+    />
+  );
+}
+
+/* ---- Fenced code block with source / screenshot copy ---- */
+function CodeBlock({
+  code,
+  language,
+  highlightLanguage,
+  isDark,
+  isStreaming,
+  onRun,
+  runDisabled,
+  runDisabledTitle,
+  runLabel,
+}: {
+  code: string;
+  language: string;
+  highlightLanguage: string;
+  isDark: boolean;
+  isStreaming: boolean;
+  onRun?: (code: string) => void;
+  runDisabled?: boolean;
+  runDisabledTitle?: string;
+  runLabel: string;
+}) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const { busy, copied, copyImage } = useBlockExport("octop-code");
+
+  const handleCopyImage = () => {
+    if (contentRef.current) void copyImage(contentRef.current);
+  };
+
+  return (
+    <div className={styles.codeBlockWrapper}>
+      <div className={styles.codeBlockHeader}>
+        <span className={styles.codeBlockLang}>{language}</span>
+        <div className={styles.codeBlockActions}>
+          <ShellRunButton
+            code={code}
+            onRun={onRun}
+            disabled={runDisabled}
+            disabledTitle={runDisabledTitle}
+            label={runLabel}
+          />
+          <CopySourceButton source={code} />
+          <CopyImageButton
+            onClick={handleCopyImage}
+            disabled={isStreaming}
+            busy={busy}
+            copied={copied}
+          />
+        </div>
+      </div>
+      <div ref={contentRef}>
+        <HighlightedCode
+          language={highlightLanguage}
+          code={code}
+          isDark={isDark}
+          plain={isStreaming}
+        />
+      </div>
+    </div>
+  );
+}
+
 /* ---- Mermaid block component ---- */
 function MermaidBlock({ code }: { code: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const diagramRef = useRef<HTMLDivElement>(null);
   const [svg, setSvg] = useState<string>("");
   const [error, setError] = useState(false);
+  const { t } = useTranslation();
+  const { busy, copied, copyImage, downloadImage } =
+    useBlockExport("octop-mermaid");
 
   useEffect(() => {
     let cancelled = false;
@@ -104,13 +344,151 @@ function MermaidBlock({ code }: { code: string }) {
     return null;
   }
 
+  const getSvgElement = () => diagramRef.current?.querySelector("svg") ?? null;
+
+  const handleCopyImage = () => {
+    const svgElement = getSvgElement();
+    // Mermaid's default theme is light, so a white matte stays legible when
+    // the screenshot is pasted outside the app.
+    if (svgElement) void copyImage(svgElement, "#ffffff");
+  };
+
+  const handleDownloadImage = () => {
+    const svgElement = getSvgElement();
+    if (svgElement) void downloadImage(svgElement, "#ffffff");
+  };
+
+  const handleDownloadSvg = () => {
+    const blob = new Blob([svgDownloadMarkup(svg)], {
+      type: "image/svg+xml;charset=utf-8",
+    });
+    void saveBlobAsFile(blob, "octop-mermaid.svg").catch(() => {
+      message.error(t("markdown.downloadFailed"));
+    });
+  };
+
   return (
-    <div
-      ref={containerRef}
-      className={styles.mermaidBlock}
-      dangerouslySetInnerHTML={{ __html: svg }}
-    />
+    <div ref={containerRef} className={styles.mermaidBlock}>
+      <BlockToolbar label={t("markdown.mermaid")}>
+        <CopySourceButton source={code} />
+        <CopyImageButton
+          onClick={handleCopyImage}
+          busy={busy}
+          copied={copied}
+        />
+        <BlockActionButton
+          icon={<ImageDown size={14} aria-hidden />}
+          label={t("markdown.downloadImage")}
+          onClick={handleDownloadImage}
+          disabled={busy}
+        />
+        <BlockActionButton
+          icon={<FileDown size={14} aria-hidden />}
+          label={t("markdown.downloadSvg")}
+          onClick={handleDownloadSvg}
+          disabled={busy}
+        />
+      </BlockToolbar>
+      <div
+        ref={diagramRef}
+        className={styles.mermaidCanvas}
+        dangerouslySetInnerHTML={{ __html: svg }}
+      />
+    </div>
   );
+}
+
+/* ---- Table block with CSV / image export ---- */
+function TableBlock({
+  children,
+  isStreaming,
+  source,
+  ...props
+}: {
+  children?: ReactNode;
+  isStreaming?: boolean;
+  /** Original Markdown slice, so "copy source" is lossless. */
+  source?: string;
+} & TableHTMLAttributes<HTMLTableElement>) {
+  const tableRef = useRef<HTMLTableElement>(null);
+  const { t } = useTranslation();
+  const { busy, copied, copyImage, downloadImage } =
+    useBlockExport("octop-table");
+  const actionsDisabled = Boolean(isStreaming) || busy;
+
+  const handleDownloadCsv = async () => {
+    const table = tableRef.current;
+    if (!table) return;
+    // The BOM keeps Chinese/emoji cells readable when Excel opens the file.
+    const blob = new Blob([`\uFEFF${tableToCsv(table)}`], {
+      type: "text/csv;charset=utf-8",
+    });
+    try {
+      await saveBlobAsFile(blob, "octop-table.csv");
+    } catch {
+      message.error(t("markdown.downloadFailed"));
+    }
+  };
+
+  const handleCopyImage = () => {
+    if (tableRef.current) void copyImage(tableRef.current);
+  };
+
+  const handleDownloadImage = () => {
+    if (tableRef.current) void downloadImage(tableRef.current);
+  };
+
+  return (
+    <div className={styles.tableBlock}>
+      <BlockToolbar label={t("markdown.table")}>
+        {source ? <CopySourceButton source={source} /> : null}
+        <CopyImageButton
+          onClick={handleCopyImage}
+          disabled={Boolean(isStreaming)}
+          busy={busy}
+          copied={copied}
+        />
+        <BlockActionButton
+          icon={<FileDown size={14} aria-hidden />}
+          label={t("markdown.downloadCsv")}
+          onClick={() => void handleDownloadCsv()}
+          disabled={actionsDisabled}
+        />
+        <BlockActionButton
+          icon={<ImageDown size={14} aria-hidden />}
+          label={t("markdown.downloadImage")}
+          onClick={handleDownloadImage}
+          disabled={actionsDisabled}
+        />
+      </BlockToolbar>
+      <div className={styles.tableWrapper}>
+        <table ref={tableRef} {...props}>
+          {children}
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Slice the original Markdown that produced a hast node, so "copy source"
+ * preserves the author's table formatting instead of re-serializing the DOM.
+ */
+function nodeSource(markdown: string, node: unknown): string {
+  const position = (
+    node as
+      | {
+          position?: {
+            start?: { offset?: number };
+            end?: { offset?: number };
+          };
+        }
+      | undefined
+  )?.position;
+  const start = position?.start?.offset;
+  const end = position?.end?.offset;
+  if (start == null || end == null || end <= start) return "";
+  return markdown.slice(start, end).trim();
 }
 
 /**
@@ -220,24 +598,6 @@ function ShellRunButton({
   );
 }
 
-/* ---- Copy button for code blocks ---- */
-function CodeCopyButton({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async () => {
-    const ok = await copyText(code);
-    if (!ok) return;
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <button className={styles.codeCopyBtn} onClick={handleCopy} title="Copy">
-      {copied ? "✓" : "⎘"}
-    </button>
-  );
-}
-
 /* ---- Detect dark mode ---- */
 function useIsDark() {
   const [dark, setDark] = useState(false);
@@ -313,18 +673,14 @@ const Markdown = memo(function Markdown({
             if (match && match[1] === "mermaid") {
               if (isStreaming) {
                 return (
-                  <div className={styles.codeBlockWrapper}>
-                    <div className={styles.codeBlockHeader}>
-                      <span className={styles.codeBlockLang}>mermaid</span>
-                      <CodeCopyButton code={codeString} />
-                    </div>
-                    <HighlightedCode
-                      language="text"
-                      code={codeString}
-                      isDark={isDark}
-                      plain
-                    />
-                  </div>
+                  <CodeBlock
+                    code={codeString}
+                    language="mermaid"
+                    highlightLanguage="text"
+                    isDark={isDark}
+                    isStreaming
+                    runLabel={runLabel}
+                  />
                 );
               }
               return <MermaidBlock code={codeString} />;
@@ -332,31 +688,20 @@ const Markdown = memo(function Markdown({
 
             // Fenced code blocks with language
             if (match) {
-              const shellLang = isShellLanguage(match[1]);
               return (
-                <div className={styles.codeBlockWrapper}>
-                  <div className={styles.codeBlockHeader}>
-                    <span className={styles.codeBlockLang}>{match[1]}</span>
-                    <div className={styles.codeBlockActions}>
-                      {shellLang && (
-                        <ShellRunButton
-                          code={codeString}
-                          onRun={onRunShellCommand}
-                          disabled={shellCommandDisabled}
-                          disabledTitle={shellCommandDisabledTitle}
-                          label={runLabel}
-                        />
-                      )}
-                      <CodeCopyButton code={codeString} />
-                    </div>
-                  </div>
-                  <HighlightedCode
-                    language={match[1]}
-                    code={codeString}
-                    isDark={isDark}
-                    plain={!!isStreaming}
-                  />
-                </div>
+                <CodeBlock
+                  code={codeString}
+                  language={match[1]}
+                  highlightLanguage={match[1]}
+                  isDark={isDark}
+                  isStreaming={!!isStreaming}
+                  onRun={
+                    isShellLanguage(match[1]) ? onRunShellCommand : undefined
+                  }
+                  runDisabled={shellCommandDisabled}
+                  runDisabledTitle={shellCommandDisabledTitle}
+                  runLabel={runLabel}
+                />
               );
             }
 
@@ -367,18 +712,14 @@ const Markdown = memo(function Markdown({
               codeString.includes("\n")
             ) {
               return (
-                <div className={styles.codeBlockWrapper}>
-                  <div className={styles.codeBlockHeader}>
-                    <span className={styles.codeBlockLang}>text</span>
-                    <CodeCopyButton code={codeString} />
-                  </div>
-                  <HighlightedCode
-                    language="text"
-                    code={codeString}
-                    isDark={isDark}
-                    plain={!!isStreaming}
-                  />
-                </div>
+                <CodeBlock
+                  code={codeString}
+                  language="text"
+                  highlightLanguage="text"
+                  isDark={isDark}
+                  isStreaming={!!isStreaming}
+                  runLabel={runLabel}
+                />
               );
             }
 
@@ -390,17 +731,23 @@ const Markdown = memo(function Markdown({
             );
           },
 
-          // Table styling
+          // Tables get a toolbar for source / CSV / screenshot export
           table({
             children,
+            node,
             ...props
           }: {
             children?: ReactNode;
+            node?: unknown;
           } & TableHTMLAttributes<HTMLTableElement>) {
             return (
-              <div className={styles.tableWrapper}>
-                <table {...props}>{children}</table>
-              </div>
+              <TableBlock
+                isStreaming={isStreaming}
+                source={nodeSource(renderContent, node)}
+                {...props}
+              >
+                {children}
+              </TableBlock>
             );
           },
 

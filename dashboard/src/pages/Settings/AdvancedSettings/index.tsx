@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useSearchParams } from "react-router-dom";
 import {
@@ -25,6 +26,9 @@ import ForbiddenPage from "../../../components/ForbiddenPage";
 import { useGatedSearchTabs } from "../../../hooks/useGatedSearchTabs";
 import { ADVANCED_TAB_PERMISSIONS } from "../../../utils/permissions";
 
+import { UPDATE_UI_ENABLED } from "../../../config/features";
+import { isDesktopShell } from "../../../utils/desktopBridge";
+
 type TabKey =
   | "env-vars"
   | "observability"
@@ -46,12 +50,12 @@ const TABS: TabBarItem<TabKey>[] = [
   { key: "updates", labelKey: "nav.checkUpdates", icon: RefreshCw },
 ];
 
-function parseTab(raw: string | null): TabKey {
+function parseTab(raw: string | null, updatesVisible: boolean): TabKey {
+  if (raw === "updates") return updatesVisible ? "updates" : "env-vars";
   if (
     raw === "observability" ||
     raw === "backup" ||
     raw === "https" ||
-    raw === "updates" ||
     raw === "captcha" ||
     raw === "webauthn" ||
     raw === "config"
@@ -64,10 +68,18 @@ function parseTab(raw: string | null): TabKey {
 export default function AdvancedSettingsPage() {
   const { t } = useTranslation();
   const [searchParams] = useSearchParams();
-  const { allowedTabs, activeTab, forbidden, selectTab } = useGatedSearchTabs({
-    tabs: TABS,
+  const updatesVisible = UPDATE_UI_ENABLED || isDesktopShell();
+  const tabs = useMemo(
+    () => (updatesVisible ? TABS : TABS.filter((tab) => tab.key !== "updates")),
+    [updatesVisible],
+  );
+  const { allowedTabs, activeTab, forbidden, selectTab } = useGatedSearchTabs<
+    TabKey,
+    TabBarItem<TabKey>
+  >({
+    tabs,
     tabPermissions: ADVANCED_TAB_PERMISSIONS,
-    parseTab,
+    parseTab: (raw) => parseTab(raw, updatesVisible),
     querylessKey: "env-vars",
   });
 

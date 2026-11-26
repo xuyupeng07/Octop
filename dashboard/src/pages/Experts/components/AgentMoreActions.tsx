@@ -11,6 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { MBTI_UI_ENABLED } from "../../../config/features";
 
 interface AgentMoreActionsProps {
   buttonClassName: string;
@@ -64,7 +65,7 @@ export default function AgentMoreActions({
       label: t("experts.pluginsBtn"),
       onClick: onPlugins,
     },
-    ...(managed
+    ...(managed || !MBTI_UI_ENABLED
       ? []
       : [
           {

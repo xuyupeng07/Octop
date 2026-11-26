@@ -1,5 +1,6 @@
 import { lazy } from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { CLOUD_COLLAB_UI_ENABLED } from "../config/features";
 
 // Lazy-loaded pages — Common
 const ExpertsPage = lazy(() => import("../pages/Experts"));
@@ -157,7 +158,14 @@ export const routeConfigs: RouteConfig[] = [
   { path: "/connectors", element: <ConnectorsPage /> },
   { path: "/skill-packages", element: <SkillPackagesPage /> },
   { path: "/knowledge-bases", element: <KnowledgeBasesPage /> },
-  { path: "/bridge", element: <BridgePage /> },
+  {
+    path: "/bridge",
+    element: CLOUD_COLLAB_UI_ENABLED ? (
+      <BridgePage />
+    ) : (
+      <Navigate to="/chat" replace />
+    ),
+  },
   {
     path: "/personalization/acp",
     element: <RedirectPreserveSearch to="/acp" />,

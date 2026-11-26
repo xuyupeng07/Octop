@@ -24,6 +24,14 @@ class SettingsRepo:
                 (key, value),
             )
 
+    def list_prefix(self, prefix: str) -> list[tuple[str, str]]:
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT key, value FROM settings WHERE substr(key, 1, ?) = ? ORDER BY key",
+                (len(prefix), prefix),
+            ).fetchall()
+        return [(row["key"], row["value"]) for row in rows]
+
     def delete(self, key: str) -> None:
         with self._db.transaction() as conn:
             conn.execute("DELETE FROM settings WHERE key = ?", (key,))

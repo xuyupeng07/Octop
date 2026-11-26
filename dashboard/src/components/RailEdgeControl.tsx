@@ -1,4 +1,5 @@
 import type { PointerEvent } from "react";
+import { Tooltip } from "antd";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import styles from "./RailEdgeControl.module.less";
@@ -87,27 +88,32 @@ export default function RailEdgeControl({
         />
       ) : null}
       {showToggle ? (
-        <button
-          type="button"
-          className={`${styles.btn} ${
-            placement === "before"
-              ? styles.btnBefore
-              : placement === "after"
-              ? styles.btnAfter
-              : ""
-          }`}
-          onClick={onToggle}
-          aria-label={ariaLabel}
-          aria-expanded={expanded}
-          aria-keyshortcuts={shortcut}
+        <Tooltip
           title={hint ?? ariaLabel}
+          placement="right"
+          mouseEnterDelay={0.3}
         >
-          {expanded ? (
-            <ChevronLeft size={14} strokeWidth={1.6} aria-hidden />
-          ) : (
-            <ChevronRight size={14} strokeWidth={1.6} aria-hidden />
-          )}
-        </button>
+          <button
+            type="button"
+            className={`${styles.btn} ${
+              placement === "before"
+                ? styles.btnBefore
+                : placement === "after"
+                ? styles.btnAfter
+                : ""
+            }`}
+            onClick={onToggle}
+            aria-label={ariaLabel}
+            aria-expanded={expanded}
+            aria-keyshortcuts={shortcut}
+          >
+            {expanded ? (
+              <ChevronLeft size={15} strokeWidth={2} aria-hidden />
+            ) : (
+              <ChevronRight size={15} strokeWidth={2} aria-hidden />
+            )}
+          </button>
+        </Tooltip>
       ) : null}
     </div>
   );

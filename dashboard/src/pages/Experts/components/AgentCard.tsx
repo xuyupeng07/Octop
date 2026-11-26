@@ -15,6 +15,7 @@ import {
   FolderOpen,
   RefreshCw,
   MessageSquare,
+  Notebook,
 } from "lucide-react";
 import WorkspaceDrawer from "../../Agent/Workspace/components/WorkspaceDrawer";
 import SubagentCatalogDrawer from "./SubagentCatalogDrawer";
@@ -316,9 +317,6 @@ export const AgentCard = memo(function AgentCard({
         className={styles.agentCard2}
         style={{ "--agent-accent": accent } as React.CSSProperties}
       >
-        {/* Accent top bar */}
-        <div className={styles.agentCard2Accent} />
-
         {/* Header */}
         <div className={styles.agentCard2Header}>
           <SharedAvatarMark
@@ -334,10 +332,7 @@ export const AgentCard = memo(function AgentCard({
                   : null
               }
             >
-              <div
-                className={styles.agentCard2Icon}
-                style={{ color: accent, background: `${accent}1a` }}
-              >
+              <div className={styles.agentCard2Icon}>
                 <ExpertIcon
                   iconUrl={iconUrl ?? agent.icon_url}
                   iconName={iconName ?? agent.icon_name}
@@ -443,6 +438,19 @@ export const AgentCard = memo(function AgentCard({
 
         {/* Footer actions */}
         <div className={styles.agentCard2Footer}>
+          {!canManage && sharedViewer && (
+            <Tooltip title={t("memory.title", "记忆")} mouseEnterDelay={0.5}>
+              <button
+                type="button"
+                className={styles.agentCard2MemoryBtn}
+                onClick={() => setMemoryCatalogOpen(true)}
+                aria-label={t("experts.memoryBtn", "记忆")}
+              >
+                <Notebook size={13} />
+                {t("experts.memoryBtn", "记忆")}
+              </button>
+            </Tooltip>
+          )}
           {canManage && (
             <>
               <Tooltip

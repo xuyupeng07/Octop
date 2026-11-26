@@ -20,14 +20,25 @@ function applyPanelSize(
 }
 
 /**
+ * Resolve the element that owns the docked panel's width/height.
+ *
+ * The handle's nextElementSibling is the keep-alive host, which uses
+ * ``display: contents`` while open — inline width/height on it are inert, so
+ * the size must be written to the inner ``[data-dock-panel]`` element.
+ */
+function resolvePanelElement(handle: HTMLElement): HTMLElement | null {
+  const sibling = handle.nextElementSibling;
+  if (!(sibling instanceof HTMLElement)) return null;
+  if (sibling.hasAttribute("data-dock-panel")) return sibling;
+  return sibling.querySelector<HTMLElement>("[data-dock-panel]");
+}
+
+/**
  * Shared docked-panel resize (right width / bottom height).
  *
  * During drag we mutate the panel element's size directly (rAF-batched) so
  * React does not re-render the chat tree / iframes on every pointermove.
  * React state + persist run only on pointerup.
- *
- * Expects the resize handle's nextElementSibling to be the sized panel
- * (matches current ChatDockPanels markup).
  */
 export function usePanelResize(
   initialSizes: PanelSizes,
@@ -51,8 +62,7 @@ export function usePanelResize(
       e.stopPropagation();
 
       const resizeHandle = e.currentTarget as HTMLElement;
-      const sibling = resizeHandle.nextElementSibling;
-      panelElRef.current = sibling instanceof HTMLElement ? sibling : null;
+      panelElRef.current = resolvePanelElement(resizeHandle);
       if (panelElRef.current) {
         panelElRef.current.setAttribute("data-dock-resizing", "1");
         if (!panelElRef.current.hasAttribute("data-dock-panel")) {

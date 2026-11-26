@@ -63,14 +63,14 @@ function TitleBar({ isTeam = false }: { isTeam?: boolean }) {
 }
 
 describe("thinking display preference", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => window.localStorage.clear());
 
-  it("keeps the existing default: expand while streaming, collapse on completion", () => {
+  it("collapses thinking by default while streaming and on completion", () => {
     const split = thinkingSplit();
     const { rerender } = render(
       <AssistantProcessSummary split={split} isStreaming />,
     );
-    expect(screen.getByText("Thinking content")).toBeInTheDocument();
+    expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
     rerender(<AssistantProcessSummary split={split} isStreaming={false} />);
     expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
   });
@@ -84,6 +84,40 @@ describe("thinking display preference", () => {
       "aria-expanded",
       "false",
     );
+  });
+
+  it("auto-collapses a thinking burst once it stops streaming", () => {
+    window.localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "false");
+    const liveItem = {
+      messageId: "thinking",
+      content: "Thinking content",
+      isStreaming: true,
+    };
+    const live: AssistantTurnSplit = {
+      tools: [],
+      thinkings: [liveItem],
+      processSteps: [{ kind: "thinking", item: liveItem }],
+      answerMessage: null,
+    };
+    const { rerender } = render(
+      <AssistantProcessSummary split={live} isStreaming />,
+    );
+    expect(screen.getByText("Thinking content")).toBeInTheDocument();
+
+    // Thinking finished, but the turn keeps streaming (answer / next tool).
+    const settledItem = { ...liveItem, isStreaming: false };
+    const settled: AssistantTurnSplit = {
+      tools: [],
+      thinkings: [settledItem],
+      processSteps: [{ kind: "thinking", item: settledItem }],
+      answerMessage: null,
+    };
+    rerender(<AssistantProcessSummary split={settled} isStreaming />);
+    expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
+
+    // The folded row stays readable and can be reopened.
+    fireEvent.click(screen.getByRole("button", { name: "思考" }));
+    expect(screen.getByText("Thinking content")).toBeInTheDocument();
   });
 
   it("shows a live hint while a tool is running", () => {
@@ -137,9 +171,36 @@ describe("thinking display preference", () => {
     expect(
       screen.queryByText(/整理结果中|Organizing results/),
     ).not.toBeInTheDocument();
+    expect(screen.getByText(/执行中|Working/)).toBeInTheDocument();
+  });
+
+  it("shows done and the turn duration instead of a call tally", () => {
+    const message: ChatMessage = {
+      id: "tool-done",
+      role: "assistant",
+      content: "",
+      status: "done",
+      timestamp: Date.now(),
+      toolData: { name: "read_file", arguments: "{}", output: "ok" },
+    };
+    const split: AssistantTurnSplit = {
+      tools: [message],
+      thinkings: [],
+      processSteps: [{ kind: "tool", message }],
+      answerMessage: {
+        id: "answer",
+        role: "assistant",
+        content: "共有 47 条。",
+        status: "done",
+        timestamp: Date.now(),
+        durationMs: 653_000,
+      },
+    };
+    render(<AssistantProcessSummary split={split} />);
     expect(
-      screen.getByText(/已调用 1 次工具|Called 1 tools/),
+      screen.getByText(/已完成，用时 10 分 53 秒|Done in 10m 53s/),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/已调用|Called \d/)).not.toBeInTheDocument();
   });
 
   it("saves the menu choice and applies it to mounted panels and later visits", async () => {
@@ -153,12 +214,14 @@ describe("thinking display preference", () => {
     const preference = await screen.findByRole("switch", {
       name: "chat.collapseThinking",
     });
-    expect(preference).not.toBeChecked();
+    expect(preference).toBeChecked();
     fireEvent.click(
       screen.getByRole("menuitem", { name: /chat.collapseThinking/ }),
     );
-    expect(localStorage.getItem(COLLAPSE_THINKING_SOLO_KEY)).toBe("true");
-    expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
+    expect(window.localStorage.getItem(COLLAPSE_THINKING_SOLO_KEY)).toBe(
+      "false",
+    );
+    expect(screen.getByText("Thinking content")).toBeInTheDocument();
     unmount();
     render(
       <>
@@ -166,11 +229,11 @@ describe("thinking display preference", () => {
         <AssistantProcessSummary split={thinkingSplit()} isStreaming />
       </>,
     );
-    expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
+    expect(screen.getByText("Thinking content")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "更多" }));
     expect(
       await screen.findByRole("switch", { name: "chat.collapseThinking" }),
-    ).toBeChecked();
+    ).not.toBeChecked();
   });
 
   it("defaults team menu switch on and stores team preference separately", async () => {
@@ -187,13 +250,15 @@ describe("thinking display preference", () => {
     });
     expect(preference).toBeChecked();
     fireEvent.click(preference);
-    expect(localStorage.getItem(COLLAPSE_THINKING_TEAM_KEY)).toBe("false");
-    expect(localStorage.getItem(COLLAPSE_THINKING_SOLO_KEY)).toBeNull();
+    expect(window.localStorage.getItem(COLLAPSE_THINKING_TEAM_KEY)).toBe(
+      "false",
+    );
+    expect(window.localStorage.getItem(COLLAPSE_THINKING_SOLO_KEY)).toBeNull();
     expect(screen.getByText("Thinking content")).toBeInTheDocument();
   });
 
   it("allows manual expansion during streaming without resetting on content updates", () => {
-    localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "true");
+    window.localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "true");
     const { rerender } = render(
       <AssistantProcessSummary split={thinkingSplit()} isStreaming />,
     );
@@ -243,6 +308,7 @@ describe("thinking display preference", () => {
   });
 
   it("keeps a streaming decision inside the tool summary", () => {
+    window.localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "false");
     const tool = runningToolSplit();
     const split: AssistantTurnSplit = {
       ...tool,
@@ -294,7 +360,7 @@ describe("thinking display preference", () => {
   });
 
   it("can restore automatic expansion from the menu", async () => {
-    localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "true");
+    window.localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "true");
     render(
       <>
         <TitleBar />
@@ -307,7 +373,9 @@ describe("thinking display preference", () => {
     });
     expect(preference).toBeChecked();
     fireEvent.click(preference);
-    expect(localStorage.getItem(COLLAPSE_THINKING_SOLO_KEY)).toBe("false");
+    expect(window.localStorage.getItem(COLLAPSE_THINKING_SOLO_KEY)).toBe(
+      "false",
+    );
     expect(screen.getByText("Thinking content")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "更多" }));
     expect(

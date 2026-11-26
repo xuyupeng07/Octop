@@ -464,17 +464,19 @@ const ChatDockPanel: React.FC<ChatDockPanelProps> = ({
               >
                 {label}
               </button>
-              <button
-                type="button"
-                className={styles.dockTabClose}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onCloseTab(tab.id);
-                }}
-                aria-label={t("common.close", "关闭")}
-              >
-                <X size={12} strokeWidth={2} />
-              </button>
+              <Tooltip title={t("common.close", "关闭")} mouseEnterDelay={0.35}>
+                <button
+                  type="button"
+                  className={styles.dockTabClose}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCloseTab(tab.id);
+                  }}
+                  aria-label={t("common.close", "关闭")}
+                >
+                  <X size={12} strokeWidth={2} />
+                </button>
+              </Tooltip>
             </div>
           );
         })}

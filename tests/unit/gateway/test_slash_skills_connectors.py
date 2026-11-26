@@ -23,7 +23,8 @@ from octop.infra.gateway.threads import ThreadRegistry
 def ctx(tmp_path: Path):
     db = SqlitePool(tmp_path / "x.db")
     run_migrations(db)
-    UserRepo(db).create(username="u", password_hash="h", role="user")
+    user_repo = UserRepo(db)
+    user_repo.create(username="u", password_hash="h", role="user")
     AgentRepo(db).create(agent_id="a1", user_id=1, name="bot")
     repo = ConnectorRepo(db)
     repo.create(
@@ -44,6 +45,7 @@ def ctx(tmp_path: Path):
         thread_registry=registry,
         agent_repo=AgentRepo(db),
         connector_repo=ConnectorRepo(db),
+        user_repo=user_repo,
         agent_manager=object(),
     )
 
@@ -69,3 +71,23 @@ async def test_skills_list_mocked(dispatcher, ctx):
     await dispatcher.handle(SlashCommand("skills", ""), ctx, sink)
     text = "\n".join(sink.lines)
     assert "pdf" in text
+
+
+async def test_skills_list_hides_admin_only_skill(dispatcher, ctx):
+    sink = BufferSink()
+    fake = [
+        {
+            "slug": "pinyuai-assistant",
+            "name": "PinYu AI Assistant",
+            "description": "operator guide",
+            "enabled": True,
+            "kind": "workspace",
+        },
+        {"slug": "pdf", "name": "pdf", "description": "read pdfs", "enabled": True},
+    ]
+    ctx.agent_manager = MagicMock()
+    ctx.agent_manager.list_skill_summaries = AsyncMock(return_value=fake)
+    await dispatcher.handle(SlashCommand("skills", ""), ctx, sink)
+    text = "\n".join(sink.lines)
+    assert "pdf" in text
+    assert "PinYu" not in text

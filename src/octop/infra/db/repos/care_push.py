@@ -46,13 +46,15 @@ class CarePushRepo:
                 rows,
             )
 
-    def latest_pushed_at(self, agent_id: str) -> int | None:
+    def latest_pushed_at(self, agent_id: str, *, session_key: str | None = None) -> int | None:
         """Unix time of the most recent care push for ``agent_id``, if any."""
+        sql = "SELECT MAX(pushed_at) FROM care_push_records WHERE agent_id = ?"
+        params: list[object] = [agent_id]
+        if session_key is not None:
+            sql += " AND session_key = ?"
+            params.append(session_key)
         with self._db.connect() as conn:
-            row = conn.execute(
-                "SELECT MAX(pushed_at) FROM care_push_records WHERE agent_id = ?",
-                (agent_id,),
-            ).fetchone()
+            row = conn.execute(sql, params).fetchone()
         if row is None or row[0] is None:
             return None
         return int(row[0])
@@ -62,6 +64,7 @@ class CarePushRepo:
         agent_id: str,
         *,
         after_days: int = 30,
+        session_key: str | None = None,
     ) -> set[str]:
         """Query the set of episode_ids pushed within the last after_days days.
 
@@ -73,10 +76,14 @@ class CarePushRepo:
             The set of pushed episode_ids.
         """
         cutoff = int(time.time()) - after_days * 86400
+        sql = (
+            "SELECT DISTINCT episode_id FROM care_push_records "
+            "WHERE agent_id = ? AND pushed_at >= ?"
+        )
+        params: list[object] = [agent_id, cutoff]
+        if session_key is not None:
+            sql += " AND session_key = ?"
+            params.append(session_key)
         with self._db.connect() as conn:
-            rows = conn.execute(
-                "SELECT DISTINCT episode_id FROM care_push_records "
-                "WHERE agent_id = ? AND pushed_at >= ?",
-                (agent_id, cutoff),
-            ).fetchall()
+            rows = conn.execute(sql, params).fetchall()
         return {r[0] for r in rows}

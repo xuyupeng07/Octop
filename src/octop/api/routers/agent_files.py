@@ -25,10 +25,11 @@ delete falls back to the filesystem path because
 filesystem-rooted (S3 etc.) delete will raise — that's acceptable for
 the v1 dashboard which only ever runs against ``local_shell``.
 
-``MEMORY.md`` and ``USER.md`` are user-maintained documents exposed through
-owner-only ``memory/strong`` and ``memory/user`` endpoints, including stopped agents.
-The full file is snapshotted once per session; edits apply to new sessions. ``HEARTBEAT.md`` uses
-the general workspace file endpoints.
+``MEMORY.md`` and ``USER.md`` are agent-maintained documents exposed through
+viewer-scoped ``memory/strong`` and ``memory/user`` endpoints.  ``USER.md`` is
+account-level and projected into each expert workspace; ``MEMORY.md`` is
+per-agent.  The full file is snapshotted once per session and refreshed on the
+next turn after an edit.  ``HEARTBEAT.md`` uses the general workspace endpoints.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 
-from octop.api.common.agent import require_agent_owner_row
+from octop.api.common.agent import require_agent_owner_row, require_agent_row
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
 from octop.api.common.memory_client import call_memory_rpc
 from octop.api.common.workspace import require_agent_workspace, require_running_workspace
@@ -55,9 +56,7 @@ router = APIRouter()
 
 
 class StrongMemoryBody(BaseModel):
-    content: str = Field(
-        description="Complete user-maintained MEMORY.md content; an empty string clears it."
-    )
+    content: str = Field(description="Complete MEMORY.md content; an empty string clears it.")
 
 
 class StrongMemoryFile(StrongMemoryBody):
@@ -66,7 +65,7 @@ class StrongMemoryFile(StrongMemoryBody):
 
 class UserProfileBody(BaseModel):
     content: str = Field(
-        description="Complete user-maintained USER.md content; an empty string clears it."
+        description="Complete account-level USER.md content; an empty string clears it."
     )
 
 
@@ -78,7 +77,7 @@ class UserProfileFile(UserProfileBody):
     "/agents/{agent_id}/memory/strong",
     response_model=StrongMemoryFile,
     summary="Read strong memory",
-    description="Read the current user-maintained MEMORY.md. New sessions snapshot its full content once; existing sessions keep their snapshot. Available to the owner even when the agent is stopped.",
+    description="Read this viewer's agent-maintained MEMORY.md. New sessions snapshot its full content once; the next turn refreshes the snapshot after an edit.",
 )
 async def get_strong_memory(
     agent_id: str,
@@ -86,8 +85,9 @@ async def get_strong_memory(
     user: Any = Depends(require_permission("memory")),
     server: Any = Depends(get_server),
 ) -> StrongMemoryFile:
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_agent_workspace(
-        agent_id, user=user, as_user=as_user, server=server, owner_only=True
+        agent_id, user=user, as_user=as_user, server=server, owner_only=False
     )
     data = await ws.adownload_bytes("MEMORY.md")
     return StrongMemoryFile(
@@ -99,7 +99,7 @@ async def get_strong_memory(
     "/agents/{agent_id}/memory/strong",
     response_model=StrongMemoryFile,
     summary="Save strong memory",
-    description="Replace the owner's MEMORY.md with the supplied text. Edits apply to new sessions; existing sessions keep their snapshot. Ordinary remember requests are saved separately to octop-memory.",
+    description="Replace this viewer's MEMORY.md with the supplied text. The next turn refreshes the thread snapshot; ordinary recall still uses octop-memory.",
 )
 async def put_strong_memory(
     agent_id: str,
@@ -108,9 +108,13 @@ async def put_strong_memory(
     user: Any = Depends(require_permission("memory")),
     server: Any = Depends(get_server),
 ) -> StrongMemoryFile:
-    require_agent_owner_row(agent_id, user=user, as_user=as_user, server=server)
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    viewer_id = as_user if as_user is not None else user.id
     await server.app_runtime.agent_registry.save_manual_memory_document(
-        agent_id, "MEMORY.md", body.content
+        agent_id,
+        "MEMORY.md",
+        body.content,
+        viewer_user_id=viewer_id,
     )
     return StrongMemoryFile(content=body.content, exists=True)
 
@@ -118,8 +122,8 @@ async def put_strong_memory(
 @router.get(
     "/agents/{agent_id}/memory/user",
     response_model=UserProfileFile,
-    summary="Read user-maintained profile",
-    description="Read USER.md for manual editing, including stopped agents. New sessions load its full content once; existing sessions keep their snapshot.",
+    summary="Read account profile",
+    description="Read the account-level USER.md shared by this user's experts. New sessions load its full content once; the next turn refreshes the snapshot after an edit.",
 )
 async def get_user_profile(
     agent_id: str,
@@ -127,20 +131,20 @@ async def get_user_profile(
     user: Any = Depends(require_permission("memory")),
     server: Any = Depends(get_server),
 ) -> UserProfileFile:
-    ws = await require_agent_workspace(
-        agent_id, user=user, as_user=as_user, server=server, owner_only=True
-    )
-    data = await ws.adownload_bytes("USER.md")
-    return UserProfileFile(
-        content=data.decode("utf-8") if data is not None else "", exists=data is not None
-    )
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    viewer_id = as_user if as_user is not None else user.id
+    registry = server.app_runtime.agent_registry
+    content = await registry.sync_account_profile(agent_id, viewer_id)
+    if content is None:
+        content = registry.read_account_profile(agent_id, viewer_id)
+    return UserProfileFile(content=content or "", exists=content is not None)
 
 
 @router.put(
     "/agents/{agent_id}/memory/user",
     response_model=UserProfileFile,
-    summary="Save user-maintained profile",
-    description="Replace the owner's USER.md. Agents cannot edit this document. Edits apply to new sessions; remember requests use octop-memory.",
+    summary="Save account profile",
+    description="Replace the account-level USER.md shared by this user's experts. Agent and user edits both update this file.",
 )
 async def put_user_profile(
     agent_id: str,
@@ -149,10 +153,9 @@ async def put_user_profile(
     user: Any = Depends(require_permission("memory")),
     server: Any = Depends(get_server),
 ) -> UserProfileFile:
-    require_agent_owner_row(agent_id, user=user, as_user=as_user, server=server)
-    await server.app_runtime.agent_registry.save_manual_memory_document(
-        agent_id, "USER.md", body.content
-    )
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    viewer_id = as_user if as_user is not None else user.id
+    await server.app_runtime.agent_registry.save_account_profile(agent_id, viewer_id, body.content)
     return UserProfileFile(content=body.content, exists=True)
 
 

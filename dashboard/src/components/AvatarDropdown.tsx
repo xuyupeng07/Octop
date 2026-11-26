@@ -24,8 +24,6 @@ import {
   ChevronUp,
   Settings,
   Palette,
-  CircleHelp,
-  Github,
   RefreshCw,
   KeyRound,
   ShieldCheck,
@@ -51,6 +49,7 @@ import PaletteSwitcher from "./PaletteSwitcher";
 import type { OctopUser } from "../api/modules/auth";
 import { useLayoutMode } from "../context/LayoutModeContext";
 import type { LayoutMode } from "../layouts/layoutModeStorage";
+import { UPDATE_UI_ENABLED } from "../config/features";
 import { userCan } from "../utils/permissions";
 import feishuIcon from "../assets/channels/feishu.svg";
 import dingtalkIcon from "../assets/channels/dingtalk.svg";
@@ -62,8 +61,6 @@ import {
 import AccountSecurityDrawer from "./AccountSecurityDrawer";
 import styles from "./AvatarDropdown.module.less";
 
-const GITHUB_URL = "https://github.com/TencentCloud/Octop";
-const HELP_FEEDBACK_URL = "https://octop.cloud";
 const APP_OAUTH_KINDS = new Set(["feishu", "dingtalk", "wecom"]);
 
 function oauthProviderIcon(kind: string): ReactNode {
@@ -313,21 +310,34 @@ export default function AvatarDropdown({
     />
   );
 
+  const headerAvatar = (
+    <ProfileAvatar
+      key={`${user?.avatar_icon ?? ""}:${user?.avatar_url ?? ""}`}
+      url={user?.avatar_url}
+      icon={user?.avatar_icon}
+      kind="user"
+      className={styles.menuHeaderAvatar}
+    />
+  );
+
   const menuContent = (
     <div className={styles.menu}>
       <div className={styles.menuHeader}>
-        <div className={styles.menuHeaderTop}>
-          <span className={styles.menuDisplayName}>{displayName}</span>
-          <Tag
-            color={role === "admin" ? "blue" : "default"}
-            className={styles.roleTag}
-          >
-            {roleLabel}
-          </Tag>
+        {headerAvatar}
+        <div className={styles.menuHeaderIdentity}>
+          <div className={styles.menuHeaderTop}>
+            <span className={styles.menuDisplayName}>{displayName}</span>
+            <Tag
+              color={role === "admin" ? "blue" : "default"}
+              className={styles.roleTag}
+            >
+              {roleLabel}
+            </Tag>
+          </div>
+          {user?.username && (
+            <span className={styles.menuHandle}>@{user.username}</span>
+          )}
         </div>
-        {user?.username && (
-          <span className={styles.menuHandle}>@{user.username}</span>
-        )}
       </div>
 
       <Divider className={styles.menuDivider} />
@@ -340,17 +350,6 @@ export default function AvatarDropdown({
         <ThemeSwitcher compact />
       </div>
 
-      <a
-        className={styles.menuItem}
-        href={HELP_FEEDBACK_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={() => setMenuOpen(false)}
-      >
-        <CircleHelp size={16} strokeWidth={1.8} />
-        <span>{t("account.helpFeedback")}</span>
-      </a>
-
       {onOpenOnboarding ? (
         <button
           type="button"
@@ -361,17 +360,6 @@ export default function AvatarDropdown({
           <span>{t("account.onboarding")}</span>
         </button>
       ) : null}
-
-      <a
-        className={styles.menuItem}
-        href={GITHUB_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={() => setMenuOpen(false)}
-      >
-        <Github size={16} strokeWidth={1.8} />
-        <span>{t("account.projectUrl")}</span>
-      </a>
 
       {onCustomizeNav ? (
         <button
@@ -394,7 +382,7 @@ export default function AvatarDropdown({
         <span>{t("account.security")}</span>
       </button>
 
-      {userCan(user, "update") && (
+      {(UPDATE_UI_ENABLED || isDesktopShell()) && userCan(user, "update") && (
         <button
           type="button"
           className={styles.menuItem}

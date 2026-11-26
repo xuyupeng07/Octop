@@ -40,7 +40,7 @@ interface CronJobCardProps {
   onToggleEnabled: (job: CronJob) => void;
   onExecuteNow: (job: CronJob) => void;
   onEdit: (job: CronJob) => void;
-  onDelete: (jobId: string) => void;
+  onDelete: (job: CronJob) => void;
 }
 
 export function CronJobCard({
@@ -112,9 +112,8 @@ export function CronJobCard({
       key: "delete",
       label: t("common.delete"),
       icon: <Trash2 size={13} />,
-      disabled: job.enabled,
       danger: true,
-      onClick: () => onDelete(job.id),
+      onClick: () => onDelete(job),
     },
   ];
 
@@ -230,7 +229,6 @@ export function CronJobCard({
           <button
             type="button"
             className={styles.cronCardEditBtn}
-            disabled={job.enabled}
             onClick={() => onEdit(job)}
             aria-label={t("common.edit")}
           >

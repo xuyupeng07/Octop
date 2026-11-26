@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any
 from octop_harness.slash import RuntimeSlashCtx, SlashCommand
 
 from octop.infra.gateway.slash.ctx import SlashCtx, ensure_thread_id
+from octop.infra.skills.visibility import filter_admin_only_skills
+from octop.infra.users.identity import Role
 
 if TYPE_CHECKING:
     pass
@@ -43,10 +45,15 @@ async def build_runtime_ctx(cmd: SlashCommand, ctx: SlashCtx) -> RuntimeSlashCtx
         async def _list_skills() -> list[dict[str, Any]]:
             from octop.infra.utils.locale import normalize_locale
 
-            return await am.list_skill_summaries(
+            is_admin = False
+            if ctx.user_repo is not None:
+                viewer = ctx.user_repo.get(ctx.user_id)
+                is_admin = viewer is not None and viewer.role == Role.ADMIN
+            rows = await am.list_skill_summaries(
                 ctx.agent_id,
                 locale=normalize_locale(ctx.locale),
             )
+            return filter_admin_only_skills(rows, include_admin_only=is_admin)
 
         list_skills = _list_skills
 

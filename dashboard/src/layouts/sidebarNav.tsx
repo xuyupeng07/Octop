@@ -21,6 +21,7 @@ import {
   PanelsTopLeft,
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
+import { CLOUD_COLLAB_UI_ENABLED, MBTI_UI_ENABLED } from "../config/features";
 import { navAllowed, userCan } from "../utils/permissions";
 
 export const EXPANDED_WIDTH = 220;
@@ -29,14 +30,16 @@ export const COLLAPSED_WIDTH = 56;
 const iconSize = 16;
 const iconStroke = 1.8;
 
-const PERSONALIZATION_NAV_TABS = [
-  { key: "skills", path: "/personalization/skills" },
-  { key: "subagents", path: "/personalization/subagents" },
-  { key: "tools", path: "/personalization/tools" },
-  { key: "agent_plugins", path: "/personalization/plugins" },
-  { key: "mbti", path: "/personalization/mbti" },
-  { key: "memory", path: "/personalization/memory" },
-] as const;
+const PERSONALIZATION_NAV_TABS = (
+  [
+    { key: "skills", path: "/personalization/skills" },
+    { key: "subagents", path: "/personalization/subagents" },
+    { key: "tools", path: "/personalization/tools" },
+    { key: "agent_plugins", path: "/personalization/plugins" },
+    { key: "mbti", path: "/personalization/mbti" },
+    { key: "memory", path: "/personalization/memory" },
+  ] as const
+).filter((tab) => MBTI_UI_ENABLED || tab.key !== "mbti");
 
 function personalizationNavPath(user: OctopUser | null): string {
   for (const tab of PERSONALIZATION_NAV_TABS) {
@@ -226,7 +229,7 @@ export function buildNavSections(
       labelKey: "nav.knowledgeBases",
     });
   }
-  if (navAllowed(user, "bridge")) {
+  if (CLOUD_COLLAB_UI_ENABLED && navAllowed(user, "bridge")) {
     settingsItems.push({
       key: "bridge",
       path: "/bridge",

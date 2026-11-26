@@ -1,11 +1,14 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Scale } from "lucide-react";
+import { Brain, ChevronRight, Scale } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import Markdown from "../../../components/Markdown/LazyMarkdown";
 import type { DecisionNotice } from "../hooks/useChat";
-import type { AssistantTurnSplit } from "../utils/messageContent";
+import type {
+  AssistantTurnSplit,
+  ThinkingProcessItem,
+} from "../utils/messageContent";
 import { countProcessStats } from "../utils/messageContent";
 import { ToolDetailsInline } from "./MessageBubble";
 import { useCollapseThinking } from "../hooks/useCollapseThinking";
@@ -154,6 +157,78 @@ export function DecisionToolRow({ notice }: { notice: DecisionNotice }) {
   );
 }
 
+/**
+ * One thinking burst. It streams open, then folds itself to a single row once
+ * the model moves on, so a finished turn reads as a compact event list.
+ */
+function ProcessThinkingBlock({
+  item,
+  isTurnStreaming,
+}: {
+  item: ThinkingProcessItem;
+  isTurnStreaming: boolean;
+}) {
+  const { t } = useTranslation();
+  const live = !!item.isStreaming && isTurnStreaming;
+  const [open, setOpen] = useState(live);
+  const prevLive = useRef(live);
+  const userToggled = useRef(false);
+
+  // Auto-open while this burst streams, auto-close when it finishes. A manual
+  // toggle wins for the rest of the turn so we never fight the user.
+  useEffect(() => {
+    if (prevLive.current === live) return;
+    prevLive.current = live;
+    if (!userToggled.current) setOpen(live);
+  }, [live]);
+
+  const label = t("chat.thinkingRow", { defaultValue: "思考" });
+
+  return (
+    <div className={styles.processThinkingBlock}>
+      <button
+        type="button"
+        className={styles.inlineToolSummary}
+        onClick={() => {
+          userToggled.current = true;
+          setOpen((value) => !value);
+        }}
+        aria-expanded={open}
+      >
+        <span className={styles.inlineToolIcon} aria-hidden>
+          <Brain size={14} strokeWidth={2.2} />
+        </span>
+        <span className={styles.inlineToolName}>{label}</span>
+        {live ? (
+          <span className={styles.inlineToolLiveDots} aria-hidden>
+            <span className={styles.thinkingDot} />
+            <span className={styles.thinkingDot} />
+            <span className={styles.thinkingDot} />
+          </span>
+        ) : null}
+        <span className={styles.processThinkingSpacer} aria-hidden />
+        <ChevronRight
+          size={14}
+          aria-hidden
+          className={cx(
+            styles.inlineToolChevron,
+            open && styles.inlineToolChevronOpen,
+          )}
+        />
+      </button>
+      {open ? (
+        <div className={styles.processThinkingItem}>
+          <Markdown
+            content={item.content}
+            className={styles.processThinkingMarkdown}
+            isStreaming={live}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 interface AssistantProcessSummaryProps {
   /** Fold body: thinking + plain tools (pinned rich-UI tools excluded). */
   split: AssistantTurnSplit;
@@ -212,6 +287,38 @@ function resolveLiveProcessHint(
   return null;
 }
 
+/**
+ * Human duration for the fold header — "10 分 53 秒" / "10m 53s". Minutes are
+ * kept even past an hour; agent turns are far shorter than that in practice.
+ */
+function formatProcessDuration(
+  durationMs: number | undefined,
+  t: TFunction,
+): string | null {
+  if (
+    typeof durationMs !== "number" ||
+    !Number.isFinite(durationMs) ||
+    durationMs < 0
+  ) {
+    return null;
+  }
+  const totalSeconds = Math.max(0, Math.round(durationMs / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  const parts: string[] = [];
+  if (minutes > 0) {
+    parts.push(
+      t("chat.durationMinutes", { minutes, defaultValue: "{{minutes}} 分" }),
+    );
+  }
+  if (seconds > 0 || minutes === 0) {
+    parts.push(
+      t("chat.durationSeconds", { seconds, defaultValue: "{{seconds}} 秒" }),
+    );
+  }
+  return parts.join(" ");
+}
+
 /** Foldable thinking + plain tools only (no rich plugin UI). */
 function AssistantProcessSummary({
   split,
@@ -235,6 +342,21 @@ function AssistantProcessSummary({
     () => resolveLiveProcessHint(split, isStreaming, t),
     [split, isStreaming, t],
   );
+  // The headline is the outcome, not a call tally: live activity while the
+  // process runs, then「已完成，用时 …」once the turn settles.
+  const summaryText = useMemo(() => {
+    if (liveHint) return null;
+    if (isStreaming) {
+      return t("chat.processInProgress", { defaultValue: "执行中" });
+    }
+    const duration = formatProcessDuration(split.answerMessage?.durationMs, t);
+    return duration
+      ? t("chat.processDoneWithDuration", {
+          duration,
+          defaultValue: "已完成，用时 {{duration}}",
+        })
+      : t("chat.processDone", { defaultValue: "已完成" });
+  }, [liveHint, isStreaming, split.answerMessage, t]);
   const decisionOnly =
     toolCount === 0 && thinkingCount === 0
       ? split.processSteps.find((step) => step.kind === "decision")
@@ -271,23 +393,6 @@ function AssistantProcessSummary({
       <DecisionToolRow notice={decisionOnly.notice} />
     ) : null;
   }
-
-  const summaryText =
-    toolCount > 0 && thinkingCount > 0
-      ? t("chat.processSummary", {
-          tools: toolCount,
-          thinking: thinkingCount,
-          defaultValue: "已调用 {{tools}} 次工具，{{thinking}} 次深度思考",
-        })
-      : toolCount > 0
-      ? t("chat.processSummaryToolsOnly", {
-          tools: toolCount,
-          defaultValue: "已调用 {{tools}} 次工具",
-        })
-      : t("chat.processSummaryThinkingOnly", {
-          thinking: thinkingCount,
-          defaultValue: "{{thinking}} 次深度思考",
-        });
 
   return (
     <div className={styles.processSummary}>
@@ -329,15 +434,11 @@ function AssistantProcessSummary({
             step.kind === "decision" ? (
               <DecisionToolRow key="decision" notice={step.notice} />
             ) : step.kind === "thinking" ? (
-              <div
+              <ProcessThinkingBlock
                 key={`${step.item.messageId}-thinking-${idx}`}
-                className={styles.processThinkingItem}
-              >
-                <Markdown
-                  content={step.item.content}
-                  isStreaming={!!step.item.isStreaming && isStreaming}
-                />
-              </div>
+                item={step.item}
+                isTurnStreaming={isStreaming}
+              />
             ) : (
               <div key={step.message.id} className={styles.processToolItem}>
                 {step.message.toolData && (

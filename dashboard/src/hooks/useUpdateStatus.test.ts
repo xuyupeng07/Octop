@@ -11,6 +11,12 @@ import {
 
 const getUpdateStatus = vi.fn();
 
+// These cases exercise the enabled surface; the switch-off path has its own
+// case below.
+const features = vi.hoisted(() => ({ UPDATE_UI_ENABLED: true }));
+
+vi.mock("../config/features", () => features);
+
 vi.mock("../api/modules/update", () => ({
   updateApi: {
     getUpdateStatus: (...args: unknown[]) => getUpdateStatus(...args),
@@ -35,6 +41,7 @@ const sample: UpdateStatus = {
 describe("useUpdateStatus", () => {
   beforeEach(() => {
     localStorage.clear();
+    features.UPDATE_UI_ENABLED = true;
     getUpdateStatus.mockReset();
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-14T12:00:00Z"));
@@ -182,5 +189,20 @@ describe("useUpdateStatus", () => {
 
     expect(result.current.hasUpdate).toBe(true);
     expect(result.current.status?.latest_version).toBe("0.9.33");
+  });
+
+  it("stays inert while the update UI is switched off", async () => {
+    features.UPDATE_UI_ENABLED = false;
+    getUpdateStatus.mockResolvedValue(sample);
+
+    const { result } = renderHook(() => useUpdateStatus());
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(getUpdateStatus).not.toHaveBeenCalled();
+    expect(result.current.hasUpdate).toBe(false);
+    expect(result.current.status).toBeNull();
   });
 });

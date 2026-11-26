@@ -23,6 +23,7 @@ import {
   FolderOpen,
   RefreshCw,
   MessageSquare,
+  Notebook,
 } from "lucide-react";
 import WorkspaceDrawer from "../../Agent/Workspace/components/WorkspaceDrawer";
 import SubagentCatalogDrawer from "./SubagentCatalogDrawer";
@@ -35,6 +36,7 @@ import { request } from "../../../api/request";
 import type { OctopAgent } from "../../../context/AgentContext";
 import { useAgent } from "../../../context/AgentContext";
 import { useIsMobile } from "../../../hooks/useIsMobile";
+import { MBTI_UI_ENABLED } from "../../../config/features";
 import MbtiPersonaTag from "../../../components/MbtiPersonaTag";
 import BackendFlag from "./BackendFlag";
 import MbtiCatalogDrawer from "./MbtiCatalogDrawer";
@@ -446,6 +448,7 @@ export default function AgentExpertsTable({
       title: t("experts.table.persona", "人格"),
       dataIndex: "persona_mbti",
       width: 120,
+      hidden: !MBTI_UI_ENABLED,
       render: (value: string | null, row) =>
         row.kind === "managed" ? (
           "—"
@@ -555,6 +558,19 @@ export default function AgentExpertsTable({
                   onChannels={() => setChannelCatalogAgentId(row.agent_id)}
                 />
               </>
+            )}
+            {!canManage && isSharedExpertViewer(row, user) && (
+              <Tooltip title={t("memory.title", "记忆")} mouseEnterDelay={0.5}>
+                <button
+                  type="button"
+                  className={styles.tableMemoryBtn}
+                  onClick={() => setMemoryCatalogAgentId(row.agent_id)}
+                  aria-label={t("experts.memoryBtn", "记忆")}
+                >
+                  <Notebook size={13} />
+                  {t("experts.memoryBtn", "记忆")}
+                </button>
+              </Tooltip>
             )}
             {chatReady ? (
               <button

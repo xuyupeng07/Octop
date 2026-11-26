@@ -62,3 +62,38 @@ async def test_unknown_download_link_is_not_found(client) -> None:
     await bootstrap_admin(c, home)
     response = await c.get("/api/downloads/link/not-a-real-token")
     assert response.status_code == 404
+
+
+async def test_inline_html_link_renders_in_browser(client) -> None:
+    c, home = client
+    await bootstrap_admin(c, home)
+    token = await login(c)
+    created = await c.post(
+        "/api/downloads/link?inline=1",
+        headers=bearer(token),
+        files={"file": ("报告.html", b"<h1>ok</h1>", "text/html")},
+    )
+    assert created.status_code == 200, created.text
+    opened = await c.get(created.json()["url"])
+    assert opened.status_code == 200, opened.text
+    assert opened.text == "<h1>ok</h1>"
+    assert opened.headers["content-type"] == "text/html; charset=utf-8"
+    assert opened.headers["content-disposition"].startswith("inline;")
+    # Opaque origin: the rendered file cannot read the dashboard's JWT.
+    assert opened.headers["content-security-policy"] == (
+        "sandbox allow-scripts allow-popups allow-forms"
+    )
+    assert opened.headers["x-content-type-options"] == "nosniff"
+
+
+async def test_inline_link_rejects_non_html(client) -> None:
+    c, home = client
+    await bootstrap_admin(c, home)
+    token = await login(c)
+    response = await c.post(
+        "/api/downloads/link?inline=1",
+        headers=bearer(token),
+        files={"file": ("note.txt", b"hello", "text/plain")},
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "ATTACHMENT_UNSUPPORTED_TYPE"

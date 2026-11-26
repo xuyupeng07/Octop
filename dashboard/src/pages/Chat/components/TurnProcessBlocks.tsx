@@ -137,7 +137,7 @@ export function turnHasVisibleProcess(
   return hasFoldContent(folded, opts) || pinned.length > 0;
 }
 
-/** True when the foldable「已调用 N 次工具 / 深度思考」row will render. */
+/** True when the foldable process summary row will render. */
 export function turnHasProcessSummary(
   split: AssistantTurnSplit,
   opts?: { deferLoneDecision?: boolean },

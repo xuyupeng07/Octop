@@ -14,8 +14,7 @@ export function isSilentPluginUiData(data: unknown): boolean {
 
 /**
  * Tools with custom / structured UI render as sibling blocks outside the
- * foldable process body. They still count toward the summary headline
- * (``已调用 N 次工具``); only their detail UI is pinned out of the fold.
+ * foldable process body; only their detail UI is pinned out of the fold.
  */
 export function isPinnedToolUiMessage(message: ChatMessage): boolean {
   const toolData = message.toolData;

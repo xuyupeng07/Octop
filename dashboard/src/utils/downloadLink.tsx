@@ -69,3 +69,36 @@ export async function shareDownloadLink(
     },
   });
 }
+
+/**
+ * Open an already-fetched HTML blob in a browser tab.
+ *
+ * The system browser has no Octop session, so the bytes go back to Octop
+ * behind a short-lived credential-free link served inline as ``text/html``.
+ */
+export async function openHtmlInBrowser(
+  blob: Blob,
+  filename: string,
+): Promise<void> {
+  const body = new FormData();
+  body.append("file", blob, filename);
+  const link = await requestUpload<DownloadLinkResponse>(
+    "/downloads/link?inline=1",
+    body,
+  );
+  const url = new URL(
+    getApiUrl(link.url.replace(/^\/api/, "")),
+    window.location.href,
+  ).href;
+  const opened = window.open(url, "_blank");
+  if (!opened) {
+    message.warning(
+      i18n.t(
+        "chat.openInBrowserBlocked",
+        "浏览器拦截了新标签页，请允许弹窗后重试",
+      ),
+    );
+    return;
+  }
+  opened.opener = null;
+}

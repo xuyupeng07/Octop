@@ -702,7 +702,7 @@ async def _iter_session_jsonl_sources(
 ) -> list[tuple[str, str]]:
     """Return ``(label, text)`` pairs for session JSONL files (remote backend aware)."""
     registry = server.app_runtime.agent_registry
-    workspace = registry.workspace_for_agent(agent_id)
+    workspace = registry.workspace_for_agent(agent_id, getattr(user, "id", None))
     if workspace is not None:
         try:
             from_ws = await asyncio.to_thread(_collect_jsonl_from_workspace_backend, workspace)
@@ -716,7 +716,7 @@ async def _iter_session_jsonl_sources(
             )
 
     sources: list[tuple[str, str]] = []
-    local_workspace = resolve_agent_workspace_dir(server, agent_id)
+    local_workspace = resolve_agent_workspace_dir(server, agent_id, getattr(user, "id", None))
     sessions_dir = Path(local_workspace) / "sessions"
     if sessions_dir.is_dir():
         for path in sorted(sessions_dir.glob("*.jsonl"), reverse=True):

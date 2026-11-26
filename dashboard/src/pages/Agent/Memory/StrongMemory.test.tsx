@@ -111,7 +111,7 @@ describe("Strong memory", () => {
     });
     expect(editor).toHaveValue("姓名：小王");
     expect(
-      screen.getByText(/USER.md 由你手动维护，Agent 只读/),
+      screen.getByText(/USER.md 是账号级用户画像，由 Agent 主动维护/),
     ).toBeInTheDocument();
     await user.clear(editor);
     await user.type(editor, "姓名：小李");
@@ -185,7 +185,7 @@ describe("Strong memory", () => {
     expect(
       screen.getByText(/每个会话开始时加载一次强记忆/),
     ).toBeInTheDocument();
-    expect(screen.getByText(/修改后对新会话生效/)).toBeInTheDocument();
+    expect(screen.getByText(/写入下一轮生效/)).toBeInTheDocument();
     await user.clear(editor);
     await user.type(editor, "新的手工约定");
     await user.click(screen.getByRole("button", { name: /保\s*存/ }));

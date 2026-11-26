@@ -235,6 +235,20 @@ function ChatPageInner() {
       description: null,
     };
   }, [profileAgentId, agents, activeAgent]);
+  /**
+   * Open the right-hand details drawer for an expert. The avatar in the chat
+   * list and the toolbar buttons all go through here; ``agentId`` is only set
+   * when the drawer describes a different expert than the open chat.
+   */
+  const openAgentProfile = useCallback(
+    (agentId?: string) => {
+      setProfileAgentId(
+        agentId && agentId !== resolvedAgentId ? agentId : null,
+      );
+      setAgentProfileOpen(true);
+    },
+    [resolvedAgentId],
+  );
   const profileOpenLabel = isTeamChat
     ? t("chat.agentProfile.openTeam")
     : t("chat.agentProfile.open");
@@ -512,13 +526,11 @@ function ChatPageInner() {
   const dockAddTab = useMemo((): ChatDockAddTabHandlers => {
     const handlers: ChatDockAddTabHandlers = {
       onOpenBrowser: handleOpenBrowserTab,
+      onOpenWorkspace: openWorkspaceTab,
+      workspaceDisabled: !agentChatReady,
+      workspaceDisabledHint: t("workspace.requiresRunning"),
+      onOpenFiles: openFileList,
     };
-    if (!sharedExpertViewer) {
-      handlers.onOpenWorkspace = openWorkspaceTab;
-      handlers.workspaceDisabled = !agentChatReady;
-      handlers.workspaceDisabledHint = t("workspace.requiresRunning");
-      handlers.onOpenFiles = openFileList;
-    }
     if (canTerminal) {
       handlers.onOpenTerminal = openTerminalTab;
     }
@@ -530,7 +542,6 @@ function ChatPageInner() {
     openFileList,
     openTerminalTab,
     openWorkspaceTab,
-    sharedExpertViewer,
     t,
   ]);
 
@@ -1416,6 +1427,7 @@ function ChatPageInner() {
         handleSelectSession(sessionId);
       }}
       onAgentSelect={navigateToAgent}
+      onOpenAgentProfile={openAgentProfile}
       onNewChatWithAgent={(agentId) => {
         clearQueued();
         handleNewChatWithAgent(agentId);
@@ -1433,14 +1445,14 @@ function ChatPageInner() {
     />
   );
 
-  const sidePanelToggle = !sharedExpertViewer ? (
+  const sidePanelToggle = (
     <ChatSidePanelToggle
       open={dockOpen}
       disabled={!agentChatReady}
       disabledHint={t("workspace.requiresRunning")}
       onToggle={toggleSidePanel}
     />
-  ) : null;
+  );
 
   return (
     <ChatFilePreviewProvider
@@ -1508,11 +1520,11 @@ function ChatPageInner() {
                     <RemoteExpertHint agent={activeAgent} />
                   </div>
                 )}
-                {resolvedAgentId && !sharedExpertViewer && (
+                {resolvedAgentId && (
                   <div className={styles.mobileToolbarRight}>
                     <button
                       className={styles.menuBtn}
-                      onClick={() => setAgentProfileOpen(true)}
+                      onClick={() => openAgentProfile()}
                       title={profileOpenLabel}
                       aria-label={profileOpenLabel}
                     >
@@ -1539,7 +1551,7 @@ function ChatPageInner() {
                     >
                       <Globe size={18} strokeWidth={1.8} />
                     </button>
-                    {!sharedExpertViewer && panelFilePaths.length > 0 && (
+                    {panelFilePaths.length > 0 && (
                       <button
                         className={styles.menuBtn}
                         onClick={() => openFileList()}
@@ -1569,6 +1581,7 @@ function ChatPageInner() {
                   onPin={pinSession}
                   onFork={handleForkSession}
                   onDelete={handleDeleteSession}
+                  onNewChat={handleNewChat}
                   forkDisabled={sessionForkDisabled}
                   forkDisabledHint={sessionForkDisabledHint}
                   isTeam={isTeamChat}
@@ -1640,13 +1653,8 @@ function ChatPageInner() {
               ) : (
                 <>
                   <ChatAgentProfileProvider
-                    canOpen={Boolean(resolvedAgentId) && !sharedExpertViewer}
-                    onOpen={(agentId) => {
-                      setProfileAgentId(
-                        agentId && agentId !== resolvedAgentId ? agentId : null,
-                      );
-                      setAgentProfileOpen(true);
-                    }}
+                    canOpen={Boolean(resolvedAgentId)}
+                    onOpen={openAgentProfile}
                     isTeam={isTeamChat}
                   >
                     <MessageList
@@ -1676,7 +1684,7 @@ function ChatPageInner() {
                       onOpenBrowser={
                         hasBrowserTool ? openBrowserTab : undefined
                       }
-                      onEditFile={sharedExpertViewer ? undefined : openFileList}
+                      onEditFile={openFileList}
                     />
                   </ChatAgentProfileProvider>
                 </>
@@ -1690,7 +1698,7 @@ function ChatPageInner() {
                 <div className={styles.chatFloatActions}>
                   {/* PWA install first when available — same column as browser / experts. */}
                   <PwaInstallPrompt appearance="chatFloat" />
-                  {resolvedAgentId && !sharedExpertViewer && (
+                  {resolvedAgentId && (
                     <>
                       <Tooltip
                         title={profileOpenLabel}
@@ -1701,7 +1709,7 @@ function ChatPageInner() {
                           <button
                             type="button"
                             className={styles.agentProfileBtn}
-                            onClick={() => setAgentProfileOpen(true)}
+                            onClick={() => openAgentProfile()}
                             aria-label={profileOpenLabel}
                           >
                             <ProfileIcon size={20} strokeWidth={2.1} />
@@ -1736,7 +1744,7 @@ function ChatPageInner() {
                       </Tooltip>
                     </>
                   )}
-                  {!sharedExpertViewer && panelFilePaths.length > 0 && (
+                  {panelFilePaths.length > 0 && (
                     <Tooltip
                       title={t("chat.modifiedFiles", {
                         count: panelFilePaths.length,
@@ -2022,7 +2030,7 @@ function ChatPageInner() {
             isResizing={dockIsResizing}
             panelSizes={dockPanelSizes}
             agentId={resolvedAgentId ?? ""}
-            filePaths={sharedExpertViewer ? [] : panelFilePaths}
+            filePaths={panelFilePaths}
             agentNameById={dockAgentNameById}
             openTabs={openTabs}
             activeTabId={activeTabId}
@@ -2039,17 +2047,17 @@ function ChatPageInner() {
             addTab={dockAddTab}
           />
 
-          {!sharedExpertViewer && (
-            <AgentProfileDrawer
-              open={agentProfileOpen}
-              agent={profileAgent}
-              isMobile={isMobile}
-              onClose={() => {
-                setAgentProfileOpen(false);
-                setProfileAgentId(null);
-              }}
-            />
-          )}
+          {/* Shared-expert viewers get a read-only profile (basic info +
+              skills); the drawer hides owner-only sections itself. */}
+          <AgentProfileDrawer
+            open={agentProfileOpen}
+            agent={profileAgent}
+            isMobile={isMobile}
+            onClose={() => {
+              setAgentProfileOpen(false);
+              setProfileAgentId(null);
+            }}
+          />
           {trajectoryEnabled && (
             <TrajectoryDrawer
               agentId={resolvedAgentId ?? ""}

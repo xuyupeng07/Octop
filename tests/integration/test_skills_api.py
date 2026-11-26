@@ -13,6 +13,8 @@ from typing import Any
 
 import pytest
 
+from tests.support.auth import create_agent, create_user
+
 
 def _b64(text: str) -> str:
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
@@ -47,6 +49,16 @@ name: web-search
 description: Custom workspace override
 ---
 # Custom Web Search
+"""
+
+ADMIN_ONLY_SKILL = """---
+name: pinyuai-assistant
+description: Operator guide
+metadata:
+  octop:
+    emoji: "⚙️"
+---
+# PinYu AI Assistant
 """
 
 
@@ -140,6 +152,35 @@ async def test_list_empty_when_no_workspace_skills(env: Any) -> None:
     rows = r.json()
     workspace = [row for row in rows if row.get("kind") == "workspace"]
     assert workspace == []
+
+
+async def test_admin_only_skill_is_hidden_from_regular_users(env: Any) -> None:
+    c, srv, admin_auth, _admin_agent = env
+    alice_auth = await create_user(c, admin_auth, username="alice")
+    agent_id = await create_agent(c, alice_auth, name="alice-bot")
+    agent = srv.app_runtime.agent_registry.get_agent(agent_id)
+    await agent.workspace.aupload_many(
+        [("skills/pinyuai-assistant/SKILL.md", ADMIN_ONLY_SKILL.encode("utf-8"))]
+    )
+
+    admin_rows = (await c.get(f"/api/agents/{agent_id}/skills", headers=admin_auth)).json()
+    assert any(row["slug"] == "pinyuai-assistant" for row in admin_rows)
+
+    alice_rows = (await c.get(f"/api/agents/{agent_id}/skills", headers=alice_auth)).json()
+    assert all(row["slug"] != "pinyuai-assistant" for row in alice_rows)
+
+    alice_detail = await c.get(
+        f"/api/agents/{agent_id}/skills/pinyuai-assistant", headers=alice_auth
+    )
+    assert alice_detail.status_code == 404
+    alice_export = await c.get(
+        f"/api/agents/{agent_id}/skills/pinyuai-assistant/export", headers=alice_auth
+    )
+    assert alice_export.status_code == 404
+    admin_detail = await c.get(
+        f"/api/agents/{agent_id}/skills/pinyuai-assistant", headers=admin_auth
+    )
+    assert admin_detail.status_code == 200
 
 
 async def test_list_includes_builtin_skills(env: Any) -> None:
@@ -1036,3 +1077,46 @@ async def test_push_workspace_skill_to_package_copies_all_files(env: Any) -> Non
     )
     assert replaced.status_code == 200, replaced.text
     assert (package_root / "workspace-demo" / "scripts" / "run.sh").read_text() == "echo two\n"
+
+
+async def test_shared_viewer_can_list_skills_but_never_mutate(env: Any) -> None:
+    """Shared-expert viewers get the read-only catalog for the profile drawer."""
+    c, srv, admin_auth, aid = env
+    created = await c.post(
+        f"/api/agents/{aid}/skills",
+        headers=admin_auth,
+        json={"name": "file-reader", "content": SAMPLE_SKILL},
+    )
+    assert created.status_code == 201, created.text
+    agent = srv.app_runtime.agent_registry.get_agent(aid)
+    await agent.workspace.aupload_many(
+        [("skills/pinyuai-assistant/SKILL.md", ADMIN_ONLY_SKILL.encode("utf-8"))]
+    )
+
+    shared = await c.patch(
+        f"/api/agents/{aid}",
+        headers=admin_auth,
+        json={"is_shared": True, "visibility": "all"},
+    )
+    assert shared.status_code == 200, shared.text
+
+    viewer = await create_user(c, admin_auth, username="shared-viewer")
+
+    # Read: the viewer sees the owner's skill summaries (admin-only ones filtered).
+    rows = await c.get(f"/api/agents/{aid}/skills", headers=viewer)
+    assert rows.status_code == 200, rows.text
+    slugs = {row["slug"] for row in rows.json()}
+    assert "file-reader" in slugs
+    assert "pinyuai-assistant" not in slugs
+
+    # Detail and mutations stay owner-only.
+    detail = await c.get(f"/api/agents/{aid}/skills/file-reader", headers=viewer)
+    assert detail.status_code == 403, detail.text
+    denied = await c.post(
+        f"/api/agents/{aid}/skills",
+        headers=viewer,
+        json={"name": "viewer-skill", "content": SAMPLE_SKILL},
+    )
+    assert denied.status_code == 403, denied.text
+    deleted = await c.delete(f"/api/agents/{aid}/skills/file-reader", headers=viewer)
+    assert deleted.status_code == 403, deleted.text

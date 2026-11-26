@@ -18,11 +18,17 @@ import {
   splitExpertAvatarUrl,
   TEAM_AVATAR_PRESETS,
 } from "../../../components/AvatarPicker";
+import ExpertColorPicker from "../../../components/ExpertColorPicker";
 import { TextAssistBar } from "../../../components/TextAssistBar";
 import type { OctopAgent } from "../../../context/AgentContext";
 import { useAgentFormResources } from "../../../hooks/useAgentFormResources";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import { apiErrorMessage } from "../../../utils/apiError";
+import {
+  expertPaletteColor,
+  parseStoredColor,
+} from "../../../utils/expertColor";
+import { isCuratedPalette } from "../../../styles/themePalettes";
 import {
   buildModelSelectOptions,
   defaultModelFromForm,
@@ -80,6 +86,9 @@ interface TeamFormValues {
   workspace_dir_auto?: string;
 }
 
+/** Teams without a stored color keep the blue-purple accent they always had. */
+const DEFAULT_TEAM_PALETTE = "indigo";
+
 export default function TeamDrawer({
   open,
   mode,
@@ -104,9 +113,12 @@ export default function TeamDrawer({
   const [templateLoading, setTemplateLoading] = useState(false);
   const [rosterExtras, setRosterExtras] = useState<TeamMemberOption[]>([]);
   const [iconUrl, setIconUrl] = useState<string | null>(TEAM_AVATAR_URL);
+  const [colorPalette, setColorPalette] =
+    useState<string>(DEFAULT_TEAM_PALETTE);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const iconTouchedRef = useRef(false);
+  const colorTouchedRef = useRef(false);
   const pickerExperts = useMemo(
     () => mergeTeamPickerExperts(experts, rosterExtras),
     [experts, rosterExtras],
@@ -117,11 +129,13 @@ export default function TeamDrawer({
   useEffect(() => {
     if (!open) {
       iconTouchedRef.current = false;
+      colorTouchedRef.current = false;
       setRosterExtras([]);
       setPathMappings([]);
       return;
     }
     iconTouchedRef.current = false;
+    colorTouchedRef.current = false;
     if (mode === "edit" && team) {
       form.setFieldsValue({
         name: team.name,
@@ -136,6 +150,7 @@ export default function TeamDrawer({
       });
       setPathMappings([]);
       setIconUrl(team.icon_url?.trim() || TEAM_AVATAR_URL);
+      setColorPalette(parseStoredColor(team.color) ?? DEFAULT_TEAM_PALETTE);
       setAvatarFile(null);
       let cancelled = false;
       void request<{
@@ -171,6 +186,11 @@ export default function TeamDrawer({
           });
           if (!iconTouchedRef.current) {
             setIconUrl(record.icon_url?.trim() || TEAM_AVATAR_URL);
+          }
+          if (!colorTouchedRef.current) {
+            setColorPalette(
+              parseStoredColor(record.color) ?? DEFAULT_TEAM_PALETTE,
+            );
           }
           setRosterExtras(
             record.members.map((member) => ({
@@ -214,6 +234,7 @@ export default function TeamDrawer({
     });
     setPathMappings([]);
     setIconUrl(TEAM_AVATAR_URL);
+    setColorPalette(DEFAULT_TEAM_PALETTE);
     setAvatarFile(null);
     setRosterExtras([]);
   }, [createBackendChoice, form, mode, open, t, team]);
@@ -241,6 +262,9 @@ export default function TeamDrawer({
   const hasNoModels = !modelsLoading && models.length === 0;
   const blocked = submitting || hasNoModels;
   const { imageUrl, presetId } = splitExpertAvatarUrl(iconUrl);
+  const accentColor = isCuratedPalette(colorPalette)
+    ? expertPaletteColor(colorPalette)
+    : colorPalette;
 
   const addPathMapping = () =>
     setPathMappings((prev) => [...prev, { path: "", backend: "" }]);
@@ -314,6 +338,7 @@ export default function TeamDrawer({
       name: values.name.trim(),
       description: values.description?.trim() || null,
       default_model: defaultModelFromForm(values.default_model),
+      color: accentColor,
       icon_name: TEAM_ICON_NAME,
       icon_url: avatarFile
         ? TEAM_AVATAR_URL
@@ -547,9 +572,22 @@ export default function TeamDrawer({
                     : iconUrl
                 }
                 iconName={TEAM_ICON_NAME}
+                color={accentColor}
                 size={56}
               />
             )}
+          />
+        </Form.Item>
+        <Form.Item
+          label={t("experts.color")}
+          extra={t("experts.teams.colorHint")}
+        >
+          <ExpertColorPicker
+            value={colorPalette}
+            onChange={(next) => {
+              colorTouchedRef.current = true;
+              setColorPalette(next);
+            }}
           />
         </Form.Item>
         <Form.Item

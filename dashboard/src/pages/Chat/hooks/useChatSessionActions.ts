@@ -14,7 +14,7 @@ interface UseChatSessionActionsParams {
   setSidebarOpen: (open: boolean) => void;
   setSelectedModel: (model: string | null) => void;
   setHasBrowserTool: (value: boolean) => void;
-  deleteSession: (id: string, compact: boolean) => Promise<boolean | null>;
+  deleteSession: (id: string) => Promise<boolean | null>;
   clearMessages: () => void;
   resetNavForAgentSwitch: () => void;
   markInitialNavDone: (agentId: string) => void;
@@ -133,8 +133,8 @@ export function useChatSessionActions({
   );
 
   const handleDeleteSession = useCallback(
-    async (id: string, compact: boolean) => {
-      const deleted = await deleteSession(id, compact);
+    async (id: string) => {
+      const deleted = await deleteSession(id);
       if (deleted !== true) return deleted;
       const agent = resolvedAgentId;
       if (id === activeThreadId && agent) {

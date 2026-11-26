@@ -158,27 +158,6 @@
   text-transform: lowercase;
 }
 
-.codeCopyBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  background: transparent;
-  color: var(--fn-text-tertiary);
-  cursor: pointer;
-  font-size: 14px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  transition:
-    background 0.15s,
-    color 0.15s;
-
-  &:hover {
-    background: var(--fn-bg-secondary);
-    color: var(--fn-text-primary);
-  }
-}
-
 .codeBlock {
   margin: 0.75em 0;
   padding: 12px 16px;
@@ -196,13 +175,80 @@
   }
 }
 
+/* ---- Exportable block chrome (tables, Mermaid) ---- */
+.blockToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 2px 12px;
+  background: var(--fn-bg-tertiary, rgba(0, 0, 0, 0.04));
+  border-bottom: 1px solid var(--fn-border-secondary);
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--fn-text-tertiary);
+}
+
+.blockToolbarLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "SFMono-Regular", Consolas, monospace;
+}
+
+.blockActions {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.blockActionTip {
+  display: inline-flex;
+}
+
+.blockActionBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+
+  &:hover:not(:disabled) {
+    background: var(--fn-bg-secondary);
+    color: var(--fn-text-primary);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.blockActionBtnActive {
+  color: var(--fn-color-success, #10b981);
+}
+
 /* ---- Mermaid ---- */
 .mermaidBlock {
   margin: 0.75em 0;
-  padding: 16px;
-  background: var(--fn-bg-secondary);
   border: 1px solid var(--fn-border-secondary);
   border-radius: 8px;
+  overflow: hidden;
+}
+
+.mermaidCanvas {
+  padding: 16px;
+  background: var(--fn-bg-secondary);
   overflow-x: auto;
   text-align: center;
 
@@ -213,11 +259,15 @@
 }
 
 /* ---- Table ---- */
-.tableWrapper {
+.tableBlock {
   margin: 0.75em 0;
-  overflow-x: auto;
-  border-radius: 8px;
   border: 1px solid var(--fn-border-secondary);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.tableWrapper {
+  overflow-x: auto;
 
   table {
     width: 100%;

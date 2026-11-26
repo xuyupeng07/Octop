@@ -27,6 +27,26 @@
   overflow: hidden;
 }
 
+/* Clickable avatar → expert-details drawer. The ring uses the expert's own
+   accent so the affordance still reads as “this expert”, not a generic link. */
+.expertAvatarButton {
+  margin: 0;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  transition: outline-color 0.15s ease;
+
+  &:hover {
+    outline: 2px solid var(--agent-accent, var(--fn-color-brand));
+    outline-offset: 1px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 2px;
+  }
+}
+
 .agentCardInfo {
   flex: 1;
   min-width: 0;

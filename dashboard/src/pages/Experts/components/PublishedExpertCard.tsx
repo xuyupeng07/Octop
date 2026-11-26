@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "antd";
+import cx from "classnames";
 import { Download, Zap } from "lucide-react";
 import { ExpertIcon } from "./iconForName";
 import type { PublishedExpert } from "../../../api/modules/publishedExperts";
@@ -25,10 +26,7 @@ export const PublishedExpertCard = memo(function PublishedExpertCard({
       style={{ "--expert-accent": accent } as React.CSSProperties}
     >
       <div className={styles.marketCardHeader}>
-        <div
-          className={styles.agentCardIcon}
-          style={{ color: accent, background: `${accent}18` }}
-        >
+        <div className={cx(styles.agentCardIcon, styles.marketCardIcon)}>
           <ExpertIcon
             iconUrl={expert.icon_url}
             iconName={expert.icon_name}

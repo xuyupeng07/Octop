@@ -1,14 +1,13 @@
+import { CLOUD_COLLAB_UI_ENABLED } from "../../../config/features";
 import { isRemoteShadowAgent } from "../../../utils/remoteExpert";
 import { isTeamAgent } from "../../../utils/teamAgent";
 
 /** Classic chat-nav filter under the search box. */
 export type ChatNavScope = "experts" | "teams" | "cloud";
 
-export const CHAT_NAV_SCOPES: readonly ChatNavScope[] = [
-  "experts",
-  "teams",
-  "cloud",
-];
+export const CHAT_NAV_SCOPES: readonly ChatNavScope[] = (
+  ["experts", "teams", "cloud"] as const
+).filter((scope) => CLOUD_COLLAB_UI_ENABLED || scope !== "cloud");
 
 type NavAgent = {
   kind?: string | null;
@@ -26,11 +25,14 @@ export function initialChatNavScope(
 /**
  * Experts include cloud experts. Teams include cloud teams.
  * Cloud is every remote shadow, expert or team.
+ *
+ * With cloud collaboration hidden, remote shadows disappear from every scope.
  */
 export function matchesChatNavScope(
   agent: NavAgent,
   scope: ChatNavScope,
 ): boolean {
+  if (!CLOUD_COLLAB_UI_ENABLED && isRemoteShadowAgent(agent)) return false;
   if (scope === "cloud") return isRemoteShadowAgent(agent);
   if (scope === "teams") return isTeamAgent(agent);
   return !isTeamAgent(agent);

@@ -17,11 +17,13 @@ import {
   FileX,
   Eye,
   Code2,
+  ExternalLink,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import { probeAuthResource, request, requestBlob } from "../../../api/request";
 import { isNotFoundApiError } from "../../../utils/apiError";
+import { openHtmlInBrowser } from "../../../utils/downloadLink";
 import { saveBlobAsFile } from "../../../utils/saveBlobAsFile";
 import FileViewer from "../../Agent/Workspace/components/FileViewer";
 import { getDocKind } from "../../Agent/Workspace/utils/docKind";
@@ -79,6 +81,8 @@ export default function FilePanelContent({
     !editMode &&
     content !== "" &&
     !fileMissing;
+  // Single-file HTML renders standalone in a real browser tab.
+  const canOpenInBrowser = previewKind === "html" && !editMode && !fileMissing;
 
   const apiFilePath = useMemo(
     () => toWorkspaceApiPath(resolvedPath),
@@ -209,6 +213,36 @@ export default function FilePanelContent({
     }
   }, [agentId, apiFilePath, resolvedPath, t]);
 
+  const openInBrowser = useCallback(async () => {
+    if (!resolvedPath) return;
+    try {
+      const blob = await requestBlob(
+        `/agents/${agentId}/workspace/download?path=${encodeURIComponent(
+          apiFilePath,
+        )}`,
+      );
+      await openHtmlInBrowser(
+        blob,
+        dockFileBasename(resolvedPath) || "preview.html",
+      );
+    } catch (err: unknown) {
+      if (isNotFoundApiError(err)) {
+        setFileMissing(true);
+        message.warning(
+          t(
+            "chat.dockFileMaybeDeleted",
+            "该文件可能为处理过程中的临时文件，当前已经被删除。",
+          ),
+        );
+        return;
+      }
+      message.error(
+        (err instanceof Error ? err.message : String(err)) ||
+          t("chat.openInBrowserFailed", "无法在浏览器中打开该文件"),
+      );
+    }
+  }, [agentId, apiFilePath, resolvedPath, t]);
+
   const bodyFill =
     !fileMissing &&
     (editMode ||
@@ -269,6 +303,18 @@ export default function FilePanelContent({
             <ArrowDownToLine size={16} strokeWidth={2} />
           </button>
         </Tooltip>
+        {canOpenInBrowser && (
+          <Tooltip title={t("chat.openInBrowser", "在浏览器中打开")}>
+            <button
+              type="button"
+              className={styles.fileModalIconBtn}
+              onClick={() => void openInBrowser()}
+              aria-label={t("chat.openInBrowser", "在浏览器中打开")}
+            >
+              <ExternalLink size={16} strokeWidth={2} />
+            </button>
+          </Tooltip>
+        )}
         {showEditButton &&
           (editMode ? (
             <Tooltip title={t("common.save")}>
@@ -317,6 +363,8 @@ export default function FilePanelContent({
     showEditButton,
     editMode,
     saving,
+    canOpenInBrowser,
+    openInBrowser,
     t,
   ]);
 

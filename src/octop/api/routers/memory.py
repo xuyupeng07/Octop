@@ -41,10 +41,14 @@ from typing import Any, Literal, cast
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from octop.api.common.agent import assert_agent_owner, require_agent_owner_row
+from octop.api.common.agent import require_agent_row
 from octop.api.common.memory_client import call_memory_rpc
 from octop.api.deps import current_user, get_server, require_permission
 from octop.infra.agents.manager import memory_extract_supported_options
+from octop.infra.agents.memory.scope_settings import (
+    load_memory_scope,
+    save_memory_scope,
+)
 from octop.infra.errors import ErrorCode, OctopError
 
 logger = logging.getLogger(__name__)
@@ -902,34 +906,25 @@ async def get_extract_config(
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     """Return memory extraction timing and independent model call options."""
-    row = require_agent_owner_row(agent_id, user=user, as_user=as_user, server=server)
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    if as_user is not None and int(as_user) != int(getattr(user, "id", 0)):
+        raise OctopError(ErrorCode.FORBIDDEN, "memory settings are private to each user")
+    merged = _read_extract_config(row)
+    if row.user_id is None or int(row.user_id) != int(getattr(user, "id", 0)):
+        overlay = load_memory_scope(server.services.settings_repo, agent_id, user.id)
+        memory = overlay.get("memory")
+        if isinstance(memory, dict):
+            merged.update({key: memory[key] for key in _EXTRACT_DEFAULTS if key in memory})
     return {
-        **_read_extract_config(row),
+        **merged,
         "supported_call_options": memory_extract_supported_options(),
     }
 
 
-@router.put("/agents/{agent_id}/memory/extract-config")
-async def put_extract_config(
-    agent_id: str,
-    body: _ExtractConfigBody = Body(default_factory=_ExtractConfigBody),
-    user: Any = Depends(current_user),
-    server: Any = Depends(get_server),
+def _apply_extract_patch(
+    merged: dict[str, Any], body: _ExtractConfigBody, registry: Any
 ) -> dict[str, Any]:
-    """Persist the extraction-trigger config and hot-reload the agent.
-
-    Only owner or admin may write. Unknown/omitted fields keep their stored
-    value; seconds are clamped to safe bounds and ``trigger_mode`` validated.
-    """
-    registry = server.app_runtime.agent_registry
-    row = registry.get_row(agent_id)
-    if row is None:
-        raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
-    assert_agent_owner(row, user)
-
-    merged = _read_extract_config(row)
     patch = body.model_dump(exclude_none=True)
-
     for key in ("memory_enabled", "memory_capture_enabled", "memory_recall_inject_enabled"):
         if key in patch:
             merged[key] = bool(patch[key])
@@ -963,6 +958,41 @@ async def put_extract_config(
     for key in ("extract_thinking", "extract_max_retries", "extract_retry_backoff_s"):
         if key in patch:
             merged[key] = patch[key]
+    return merged
+
+
+@router.put("/agents/{agent_id}/memory/extract-config")
+async def put_extract_config(
+    agent_id: str,
+    body: _ExtractConfigBody = Body(default_factory=_ExtractConfigBody),
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    """Persist memory settings for the current user's private scope."""
+    registry = server.app_runtime.agent_registry
+    row = registry.get_row(agent_id)
+    if row is None:
+        raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
+    viewer_id = int(getattr(user, "id", 0))
+    owner_id = getattr(row, "user_id", None)
+    is_owner = owner_id is not None and int(owner_id) == viewer_id
+    merged = _read_extract_config(row)
+    if not is_owner:
+        overlay = load_memory_scope(server.services.settings_repo, agent_id, viewer_id)
+        memory = overlay.get("memory")
+        if isinstance(memory, dict):
+            merged.update({key: memory[key] for key in _EXTRACT_DEFAULTS if key in memory})
+    merged = _apply_extract_patch(merged, body, registry)
+
+    if not is_owner:
+        save_memory_scope(
+            server.services.settings_repo,
+            agent_id,
+            viewer_id,
+            merged,
+        )
+        await registry.refresh_viewer_runtime(agent_id, viewer_id)
+        return {**merged, "supported_call_options": memory_extract_supported_options()}
 
     try:
         cfg = json.loads(row.config_json or "{}")
@@ -974,7 +1004,6 @@ async def put_extract_config(
     mem_section = dict(existing_mem) if isinstance(existing_mem, dict) else {}
     mem_section.update(merged)
     cfg["memory"] = mem_section
-
     await registry.update(agent_id, config_json=json.dumps(cfg))
     return {**merged, "supported_call_options": memory_extract_supported_options()}
 

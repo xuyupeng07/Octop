@@ -16,7 +16,39 @@
 }
 
 .menuHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding: 0 16px 10px;
+}
+
+.menuHeaderIdentity {
+  flex: 1;
+  min-width: 0;
+}
+
+.menuHeaderAvatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  img,
+  svg {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+
+  svg {
+    width: 22px;
+    height: 22px;
+  }
 }
 
 .menuHeaderTop {

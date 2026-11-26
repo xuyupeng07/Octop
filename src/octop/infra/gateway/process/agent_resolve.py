@@ -18,10 +18,11 @@ logger = logging.getLogger(__name__)
 def harness_workspace_for_agent(
     agent_manager: AgentManager,
     agent_id: str,
+    viewer_user_id: int | None = None,
 ) -> BackendWorkspace | None:
     """``agent.workspace`` for Dashboard tool media and IM stream projection."""
     try:
-        return agent_manager.get_agent(agent_id).workspace
+        return agent_manager.get_agent(agent_id, viewer_user_id).workspace
     except Exception:
         logger.debug("harness workspace unavailable for agent %s", agent_id, exc_info=True)
         return None
@@ -30,9 +31,10 @@ def harness_workspace_for_agent(
 def media_backend_for_agent(
     agent_manager: AgentManager,
     agent_id: str,
+    viewer_user_id: int | None = None,
 ) -> AgentBackedMediaBackend | None:
     """octop-gateway ``MediaBackend`` adapter for IM channel ingress."""
-    workspace = harness_workspace_for_agent(agent_manager, agent_id)
+    workspace = harness_workspace_for_agent(agent_manager, agent_id, viewer_user_id)
     if workspace is None:
         return None
     config = agent_manager.octop_config

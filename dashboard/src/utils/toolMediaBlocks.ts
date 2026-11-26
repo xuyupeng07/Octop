@@ -177,6 +177,73 @@ export function workspacePathFromAccessUrl(url: string): string | undefined {
   return undefined;
 }
 
+const AGENT_MEDIA_URL_RE =
+  /^\/api\/agents\/([^/]+)\/(?:media\/preview|workspace\/download)$/;
+
+function parseAgentMediaUrl(
+  url: string,
+): { agentId: string; path: string } | undefined {
+  try {
+    const parsed = url.startsWith("http")
+      ? new URL(url)
+      : new URL(url, "http://octop.local");
+    const match = parsed.pathname.match(AGENT_MEDIA_URL_RE);
+    if (!match) return undefined;
+    const path = workspacePathFromAccessUrl(url);
+    if (!path) return undefined;
+    return { agentId: decodeURIComponent(match[1]), path };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Stable identity for a file card: the workspace path it points at.
+ *
+ * One delivery reaches the dashboard under different URLs — a tool-result
+ * ``file`` block builds ``workspace/download``, while a streamed ``attachment``
+ * frame may carry ``media/preview`` or a different spelling of the same path.
+ * Compare resolved paths, not raw URLs. Opaque sources (``data:``, plain
+ * ``http(s)``) keep the URL as their key.
+ */
+export function fileMediaKey(url: string): string {
+  const trimmed = url.trim();
+  if (!trimmed) return "url:";
+  if (isDataUrl(trimmed)) return `data:${trimmed}`;
+  const resolved = parseAgentMediaUrl(trimmed);
+  if (resolved) {
+    return `path:${resolved.agentId}:${resolved.path.replace(/\\/g, "/")}`;
+  }
+  return `url:${trimmed}`;
+}
+
+/** Collapse media entries that point at one URL (images / videos). */
+export function dedupeMediaByUrl<T extends { url: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (seen.has(item.url)) return false;
+    seen.add(item.url);
+    return true;
+  });
+}
+
+/**
+ * Collapse file cards that point at the same workspace path.
+ *
+ * One delivery is collected from both the tool result (``file`` block) and any
+ * ``attachment`` frame, and a replayed tool message adds another copy. Key on
+ * ``fileMediaKey`` so a file shows one card per turn.
+ */
+export function dedupeFileCards<T extends { url: string }>(files: T[]): T[] {
+  const seen = new Set<string>();
+  return files.filter((file) => {
+    const key = fileMediaKey(file.url);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * Normalize an arbitrary harness-reported file path into a workspace-relative
  * fragment when it uses the virtual ``/workspace/…`` root.
@@ -768,15 +835,6 @@ function withCanonicalUrls(
   }));
 }
 
-function dedupeByUrl<T extends { url: string }>(items: T[]): T[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    if (seen.has(item.url)) return false;
-    seen.add(item.url);
-    return true;
-  });
-}
-
 /** When tool output is plain text (e.g. browser screenshot summary), infer image path. */
 function fallbackTextToolMedia(
   rawOutput: string,
@@ -868,9 +926,9 @@ export function collectToolMediaFromToolData(
   }
 
   return {
-    images: withCanonicalUrls(dedupeByUrl(images), agentId),
-    videos: withCanonicalUrls(dedupeByUrl(videos), agentId),
-    files: dedupeByUrl(
+    images: dedupeMediaByUrl(withCanonicalUrls(images, agentId)),
+    videos: dedupeMediaByUrl(withCanonicalUrls(videos, agentId)),
+    files: dedupeFileCards(
       files.map((file) => ({
         ...file,
         url: agentId ? canonicalizeMediaApiUrl(file.url, agentId) : file.url,

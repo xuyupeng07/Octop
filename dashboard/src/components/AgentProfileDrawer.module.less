@@ -102,22 +102,122 @@
   }
 }
 
-.nameRow {
+.profileHero {
+  --hero-accent: #6366f1;
+  position: relative;
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-  margin-bottom: 6px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid
+    color-mix(in srgb, var(--hero-accent) 14%, var(--fn-border, #e5e7eb));
+  background: radial-gradient(
+      135% 130% at 0% 0%,
+      color-mix(in srgb, var(--hero-accent) 12%, transparent) 0%,
+      transparent 58%
+    ),
+    var(--fn-bg-elevated, #fff);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+/* A faint accent wash in the corner keeps the card from reading flat. */
+.profileHero::after {
+  content: "";
+  position: absolute;
+  right: -20%;
+  bottom: -60%;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--hero-accent) 8%, transparent) 0%,
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+.heroTop {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
   min-width: 0;
 }
 
+.heroAvatarRing {
+  flex-shrink: 0;
+  padding: 2px;
+  border-radius: 50%;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--hero-accent) 62%, #fff) 0%,
+    color-mix(in srgb, var(--hero-accent) 14%, #fff) 52%,
+    color-mix(in srgb, var(--hero-accent) 38%, #fff) 100%
+  );
+  box-shadow: 0 10px 22px -12px color-mix(in srgb, var(--hero-accent) 60%, transparent);
+  line-height: 0;
+}
+
+.heroIdentity {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
 .name {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--fn-text-primary);
   min-width: 0;
   word-break: break-word;
 }
 
 .agentId {
   min-width: 0;
+}
+
+.heroDesc {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid
+    color-mix(in srgb, var(--hero-accent) 10%, var(--fn-border, #e5e7eb));
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--fn-text-secondary);
+  /* Expert descriptions are authored as multi-line text; keep the breaks. */
+  white-space: pre-line;
+  word-break: break-word;
+}
+
+.heroNote {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fn-text-tertiary);
+}
+
+.heroPersona {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.heroPersonaLabel {
+  font-size: 12px;
+  color: var(--fn-text-tertiary);
 }

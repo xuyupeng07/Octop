@@ -299,3 +299,29 @@ async def test_service_run_no_memory(agent_id: str, care_push_repo: CarePushRepo
     # Verify no dedup records were written.
     pushed = care_push_repo.list_pushed_episode_ids(agent_id)
     assert len(pushed) == 0
+
+
+@pytest.mark.asyncio
+async def test_viewer_service_uses_private_agent_scope(agent_id: str, care_push_repo: CarePushRepo):
+    """A viewer service must resolve the viewer runtime, not the owner runtime."""
+    episodes = [_make_episode("ep-viewer")]
+    agent = _make_agent(episodes)
+    agent_manager = _make_agent_manager(agent)
+    service = ProactiveCareService(
+        gateway=_make_gateway(),
+        care_push_repo=care_push_repo,
+        agent_manager=agent_manager,
+        viewer_user_id=42,
+    )
+
+    await service.run(agent_id, f"{agent_id}:dashboard:42")
+
+    agent_manager.get_agent.assert_called_with(agent_id, 42)
+    pushed = care_push_repo.list_pushed_episode_ids(
+        agent_id, session_key=f"{agent_id}:dashboard:42"
+    )
+    assert pushed == {"ep-viewer"}
+    # Owner-scoped dedup is not polluted by the viewer push.
+    assert (
+        care_push_repo.list_pushed_episode_ids(agent_id, session_key=f"{agent_id}:owner") == set()
+    )

@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from octop.infra.agents.experts.supplements import install_supplements
+from octop.infra.agents.experts.supplements import (
+    install_supplements,
+    migrate_renamed_supplements,
+)
 
 
 async def test_install_supplements_copies_each_skill_once(
@@ -42,3 +45,38 @@ async def test_install_supplements_copies_each_skill_once(
     assert workspace.files["skills/beta/SKILL.md"] == b"beta body\n"
     await install_supplements(workspace)
     assert workspace.uploads == 1
+
+
+async def test_migrate_renamed_supplements_replaces_legacy_slug(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    renamed = tmp_path / "pinyuai-assistant" / "SKILL.md"
+    renamed.parent.mkdir()
+    renamed.write_text("renamed body\n", encoding="utf-8", newline="\n")
+    monkeypatch.setattr(
+        "octop.infra.agents.experts.supplements.supplements_dir",
+        lambda: tmp_path,
+    )
+
+    class _Workspace:
+        def __init__(self) -> None:
+            self.files = {"skills/octop-assistant/SKILL.md": b"legacy\n"}
+
+        async def aexists(self, path: str) -> bool:
+            return path in self.files
+
+        async def adelete(self, path: str) -> None:
+            prefix = path.rstrip("/") + "/"
+            for key in list(self.files):
+                if key == path or key.startswith(prefix):
+                    del self.files[key]
+
+        async def aupload_many(self, pairs: list[tuple[str, bytes]]) -> None:
+            for path, data in pairs:
+                self.files[path] = data
+
+    workspace = _Workspace()
+    assert await migrate_renamed_supplements(workspace) == ["octop-assistant"]
+    assert "skills/octop-assistant/SKILL.md" not in workspace.files
+    assert workspace.files["skills/pinyuai-assistant/SKILL.md"] == b"renamed body\n"
+    assert await migrate_renamed_supplements(workspace) == []

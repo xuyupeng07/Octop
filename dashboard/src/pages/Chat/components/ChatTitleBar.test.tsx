@@ -64,6 +64,32 @@ describe("ChatTitleBar", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("在标题左侧提供常驻的新会话按钮", async () => {
+    const user = userEvent.setup();
+    const onNewChat = vi.fn();
+    render(
+      <ChatTitleBar
+        session={session}
+        title="Weekly recap"
+        onRename={noop}
+        onPin={noop}
+        onFork={noop}
+        onDelete={noop}
+        onNewChat={onNewChat}
+      />,
+    );
+
+    const heading = screen.getByRole("heading", { name: "Weekly recap" });
+    const newChat = screen.getByRole("button", { name: "chat.newSession" });
+    expect(newChat).toHaveClass(styles.chatTitleNewChat);
+    expect(newChat).toHaveTextContent("chat.newSession");
+    expect(heading.compareDocumentPosition(newChat)).toBe(
+      Node.DOCUMENT_POSITION_PRECEDING,
+    );
+    await user.click(newChat);
+    expect(onNewChat).toHaveBeenCalledOnce();
+  });
+
   it("通过样式约束让标题旁操作默认隐藏、悬停显示，并省略过长标题", () => {
     const css = readFileSync(
       resolve(__dirname, "../index.module.less"),
@@ -75,6 +101,7 @@ describe("ChatTitleBar", () => {
     const button = css.match(/^\.chatTitleEditBtn \{[\s\S]*?^\}/m)?.[0];
     const title = css.match(/^\.chatTitleText \{[\s\S]*?^\}/m)?.[0];
     const input = css.match(/^\.chatTitleInput \{[\s\S]*?^\}/m)?.[0];
+    const newChat = css.match(/^\.chatTitleNewChat \{[\s\S]*?^\}/m)?.[0];
 
     expect(titleBar).toContain("display: flex");
     expect(titleBar).toContain("padding: 0 var(--chat-title-pad-x)");
@@ -95,6 +122,10 @@ describe("ChatTitleBar", () => {
     );
     expect(css).toMatch(/\.chatTitleActionsOpen[\s\S]*opacity:\s*1/);
     expect(button).not.toMatch(
+      /opacity:\s*0|pointer-events:\s*none|visibility:\s*hidden/,
+    );
+    expect(newChat).toContain("display: inline-flex");
+    expect(newChat).not.toMatch(
       /opacity:\s*0|pointer-events:\s*none|visibility:\s*hidden/,
     );
     expect(css).not.toContain("chatTitleHoverShown");
@@ -366,47 +397,34 @@ describe("ChatTitleBar", () => {
     },
   );
 
-  it.each([false, true])(
-    "更多菜单删除前要求确认：compact=%s",
-    async (compact) => {
-      const onDelete = vi.fn().mockResolvedValue(true);
-      const destroy = vi.fn();
-      vi.mocked(modal.confirm).mockImplementationOnce((config) => {
-        render(<>{config.footer as ReactNode}</>);
-        return { destroy } as ReturnType<typeof modal.confirm>;
-      });
-      render(
-        <ChatTitleBar
-          session={session}
-          title="Weekly recap"
-          onRename={noop}
-          onPin={noop}
-          onFork={noop}
-          onDelete={onDelete}
-        />,
-      );
+  it("更多菜单删除前要求确认", async () => {
+    const onDelete = vi.fn().mockResolvedValue(true);
+    const destroy = vi.fn();
+    vi.mocked(modal.confirm).mockImplementationOnce((config) => {
+      render(<>{config.footer as ReactNode}</>);
+      return { destroy } as ReturnType<typeof modal.confirm>;
+    });
+    render(
+      <ChatTitleBar
+        session={session}
+        title="Weekly recap"
+        onRename={noop}
+        onPin={noop}
+        onFork={noop}
+        onDelete={onDelete}
+      />,
+    );
 
-      fireEvent.click(screen.getByRole("button", { name: "更多" }));
-      fireEvent.click(
-        await screen.findByRole("menuitem", { name: "common.delete" }),
-      );
-      expect(
-        screen.getByRole("button", { name: "common.cancel" }),
-      ).toBeVisible();
-      expect(onDelete).not.toHaveBeenCalled();
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: compact
-            ? "chat.deleteSessionAndCompact"
-            : "chat.deleteSessionOnly",
-        }),
-      );
-      await waitFor(() =>
-        expect(onDelete).toHaveBeenCalledExactlyOnceWith("s1", compact),
-      );
-      await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
-    },
-  );
+    fireEvent.click(screen.getByRole("button", { name: "更多" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "common.delete" }),
+    );
+    expect(screen.getByRole("button", { name: "common.cancel" })).toBeVisible();
+    expect(onDelete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "common.delete" }));
+    await waitFor(() => expect(onDelete).toHaveBeenCalledExactlyOnceWith("s1"));
+    await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
+  });
 
   it("waits for the IME to finish before committing a rename", () => {
     const onRename = vi.fn();

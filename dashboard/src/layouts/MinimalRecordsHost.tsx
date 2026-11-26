@@ -71,14 +71,9 @@ export default function MinimalRecordsHost() {
   );
 
   const handleDeleteActive = useCallback(
-    async (sessionId: string, compact: boolean) => {
+    async (sessionId: string) => {
       if (!resolvedAgentId || !sessionId) return false;
-      const deleted = await deleteConversation(
-        resolvedAgentId,
-        sessionId,
-        compact,
-        t,
-      );
+      const deleted = await deleteConversation(resolvedAgentId, sessionId, t);
       if (deleted !== true) return deleted;
       emitSessionEvent({ kind: "sessionDeleted", sessionId });
       if (pathThreadId === sessionId) {

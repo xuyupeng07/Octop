@@ -220,18 +220,20 @@ class ThreadRepo:
             ).fetchall()
         return [(str(row["agent_id"]), str(row["thread_id"])) for row in rows]
 
-    def latest_user_activity(self, agent_id: str) -> int | None:
+    def latest_user_activity(self, agent_id: str, *, user_id: int | None = None) -> int | None:
         """Latest thread touch for ``agent_id``, ignoring empty threads.
 
         ``last_active`` of 0 means the thread has no turns yet. Proactive care
         uses this as the idle clock; the scheduler separately ignores a touch
         that is only our own care push.
         """
+        sql = "SELECT MAX(last_active) FROM threads WHERE agent_id = ? AND last_active > 0"
+        params: list[object] = [agent_id]
+        if user_id is not None:
+            sql += " AND user_id = ?"
+            params.append(user_id)
         with self._db.connect() as conn:
-            row = conn.execute(
-                "SELECT MAX(last_active) FROM threads WHERE agent_id = ? AND last_active > 0",
-                (agent_id,),
-            ).fetchone()
+            row = conn.execute(sql, params).fetchone()
         if row is None or row[0] is None:
             return None
         return int(row[0])

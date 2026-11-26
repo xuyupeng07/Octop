@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Spin, Tooltip, Tree } from "antd";
 import type { TreeDataNode } from "antd";
 import { Folder, PanelLeftClose } from "lucide-react";
@@ -128,6 +128,9 @@ export function SkillFileTree({
   const [treeData, setTreeData] = useState<TreeDataNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<string[]>([]);
+  /** Directory keys whose children were already fetched, so a name click and a
+   *  switcher click do not issue the same tree request twice. */
+  const loadedKeysRef = useRef<Set<string>>(new Set());
 
   const skillRoot = source.skillRoot;
   const sourceType = source.type;
@@ -170,6 +173,7 @@ export function SkillFileTree({
   }, [fetchTree, skillRoot]);
 
   useEffect(() => {
+    loadedKeysRef.current.clear();
     if (!treeReady) {
       setExpandedKeys([]);
       setTreeData([]);
@@ -189,24 +193,41 @@ export function SkillFileTree({
     treeReady,
   ]);
 
-  const onLoadData = async (node: TreeDataNode): Promise<void> => {
-    const { path, is_dir } = pathFromKey(String(node.key));
-    if (!is_dir) return;
-    try {
-      const data = await fetchTree(path);
-      const children = toTreeNodes(data);
-      const replace = (nodes: TreeDataNode[]): TreeDataNode[] =>
-        nodes.map((n) =>
-          n.key === node.key
-            ? { ...n, children }
-            : n.children
-            ? { ...n, children: replace(n.children) }
-            : n,
-        );
-      setTreeData((current) => replace(current));
-    } catch {
-      /* ignore — tree node stays empty */
-    }
+  const loadChildren = useCallback(
+    async (key: string): Promise<void> => {
+      const { path, is_dir } = pathFromKey(key);
+      if (!is_dir || loadedKeysRef.current.has(key)) return;
+      loadedKeysRef.current.add(key);
+      try {
+        const data = await fetchTree(path);
+        const children = toTreeNodes(data);
+        const replace = (nodes: TreeDataNode[]): TreeDataNode[] =>
+          nodes.map((n) =>
+            n.key === key
+              ? { ...n, children }
+              : n.children
+              ? { ...n, children: replace(n.children) }
+              : n,
+          );
+        setTreeData((current) => replace(current));
+      } catch {
+        /* ignore — tree node stays empty, a later click retries */
+        loadedKeysRef.current.delete(key);
+      }
+    },
+    [fetchTree],
+  );
+
+  const onLoadData = (node: TreeDataNode): Promise<void> =>
+    loadChildren(String(node.key));
+
+  /** Clicking a folder row toggles it, same as the switcher arrow. */
+  const toggleFolder = (key: string) => {
+    const willExpand = !expandedKeys.includes(key);
+    setExpandedKeys((keys) =>
+      willExpand ? [...keys, key] : keys.filter((k) => k !== key),
+    );
+    if (willExpand) void loadChildren(key);
   };
 
   const selectedKey = selectedPath
@@ -251,12 +272,16 @@ export function SkillFileTree({
             onExpand={(keys) => setExpandedKeys(keys as string[])}
             selectedKeys={selectedKey ? [selectedKey] : []}
             onSelect={(_keys, info) => {
+              const key = String(info.node.key);
+              const { path, is_dir } = pathFromKey(key);
+              if (is_dir) {
+                toggleFolder(key);
+                return;
+              }
               if (selectionDisabled) {
                 message.warning(t("skills.finishEditBeforeSwitchFile"));
                 return;
               }
-              const { path, is_dir } = pathFromKey(String(info.node.key));
-              if (is_dir) return;
               onSelectPath(path);
             }}
             className={styles.tree}

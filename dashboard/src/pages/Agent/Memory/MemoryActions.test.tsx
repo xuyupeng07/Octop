@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Modal, type ModalFuncProps } from "antd";
@@ -279,15 +280,17 @@ describe.each([false, true])("conversation deletion (mobile: %s)", (mobile) => {
       mocks.remove.mockReturnValueOnce(pending.promise);
       const { rerender } = await openDelete();
       fireEvent.click(
-        screen.getByRole("button", { name: "chat.deleteSessionOnly" }),
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "common.delete",
+        }),
       );
       await waitFor(() =>
-        expect(mocks.remove).toHaveBeenCalledWith("A", "same-id", false),
+        expect(mocks.remove).toHaveBeenCalledWith("A", "same-id"),
       );
       await act(async () => rerender(<ConversationRecords agentId="B" />));
       await act(async () => rerender(<ConversationRecords agentId="A" />));
       await act(async () => {
-        if (outcome === "resolve") pending.resolve({ compacted: false });
+        if (outcome === "resolve") pending.resolve(undefined);
         else pending.reject(new Error("old delete failed"));
       });
       expect(screen.getByText("visible conversation")).toBeInTheDocument();
@@ -296,7 +299,7 @@ describe.each([false, true])("conversation deletion (mobile: %s)", (mobile) => {
     },
   );
 
-  it("keeps a current 409 confirmation open and allows retry with compact", async () => {
+  it("keeps a current 409 confirmation open and allows retry", async () => {
     mocks.remove.mockRejectedValueOnce(
       new Error(
         `Request failed: 409 Conflict - ${JSON.stringify({
@@ -306,19 +309,23 @@ describe.each([false, true])("conversation deletion (mobile: %s)", (mobile) => {
     );
     await openDelete();
     fireEvent.click(
-      screen.getByRole("button", { name: "chat.deleteSessionOnly" }),
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "common.delete",
+      }),
     );
     await waitFor(() =>
       expect(mocks.error).toHaveBeenCalledWith("apiErrors.THREAD_TURN_ACTIVE"),
     );
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("visible conversation")).toBeInTheDocument();
-    mocks.remove.mockResolvedValueOnce({ compacted: true });
+    mocks.remove.mockResolvedValueOnce(undefined);
     fireEvent.click(
-      screen.getByRole("button", { name: "chat.deleteSessionAndCompact" }),
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "common.delete",
+      }),
     );
     await waitFor(() =>
-      expect(mocks.remove).toHaveBeenLastCalledWith("A", "same-id", true),
+      expect(mocks.remove).toHaveBeenLastCalledWith("A", "same-id"),
     );
     await waitFor(() =>
       expect(
@@ -328,7 +335,6 @@ describe.each([false, true])("conversation deletion (mobile: %s)", (mobile) => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
-    expect(mocks.success).toHaveBeenCalledWith("chat.deleteSessionCompacted");
-    expect(mocks.closeLoading).toHaveBeenCalledOnce();
+    expect(mocks.success).toHaveBeenCalledWith("chat.deleteSessionDone");
   });
 });

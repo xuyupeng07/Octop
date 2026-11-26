@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { updateApi, type UpdateStatus } from "../api/modules/update";
+import { UPDATE_UI_ENABLED } from "../config/features";
 import {
   getDesktopBridge,
   isDesktopShell,
@@ -64,43 +65,53 @@ async function probeUpdateStatus(): Promise<UpdateStatus | null> {
 }
 
 export function useUpdateStatus() {
+  // A build can hide the whole update surface (see config/features.ts). Skip
+  // the probe then instead of polling a channel whose UI nobody can reach.
+  const active = UPDATE_UI_ENABLED || isDesktopShell();
   const [status, setStatus] = useState<UpdateStatus | null>(() =>
     readStoredUpdateStatus(),
   );
 
-  const refreshStatus = useCallback(async (force = false) => {
-    if (!force && !isUpdateStatusCacheExpired()) {
-      const cached = readStoredUpdateStatus();
-      if (cached) {
-        setStatus(cached);
-        return;
+  const refreshStatus = useCallback(
+    async (force = false) => {
+      if (!active) return;
+      if (!force && !isUpdateStatusCacheExpired()) {
+        const cached = readStoredUpdateStatus();
+        if (cached) {
+          setStatus(cached);
+          return;
+        }
       }
-    }
-    const next = await probeUpdateStatus();
-    if (next) setStatus(next);
-  }, []);
+      const next = await probeUpdateStatus();
+      if (next) setStatus(next);
+    },
+    [active],
+  );
 
   useEffect(() => {
     // Dashboard boot: always re-fetch so a restarted server is not hidden
     // by a still-fresh localStorage entry. Focus / interval still honor TTL.
+    if (!active) return;
     void refreshStatus(true);
-  }, [refreshStatus]);
+  }, [active, refreshStatus]);
 
   useEffect(() => {
+    if (!active) return;
     const onFocus = () => {
       void refreshStatus(false);
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [refreshStatus]);
+  }, [active, refreshStatus]);
 
   // Keep checking while the dashboard stays open (cache TTL still gates PyPI).
   useEffect(() => {
+    if (!active) return;
     const id = window.setInterval(() => {
       void refreshStatus(false);
     }, UPDATE_STATUS_POLL_MS);
     return () => window.clearInterval(id);
-  }, [refreshStatus]);
+  }, [active, refreshStatus]);
 
   // Sync Header / Sidebar / Update page when any writer stores a new status.
   useEffect(() => {
@@ -113,7 +124,8 @@ export function useUpdateStatus() {
       window.removeEventListener(UPDATE_STATUS_CHANGED_EVENT, onChanged);
   }, []);
 
-  const hasUpdate = Boolean(status?.has_update && status?.latest_version);
+  const hasUpdate =
+    active && Boolean(status?.has_update && status?.latest_version);
 
-  return { status, hasUpdate, refreshStatus };
+  return { status: active ? status : null, hasUpdate, refreshStatus };
 }

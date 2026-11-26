@@ -64,6 +64,11 @@ import AgentExpertsTable from "./components/AgentExpertsTable";
 import ExpertMarketTab from "./components/ExpertMarketTab";
 import { OctopEmptyMascot } from "../../components/EmptyState";
 import { isOwnedExpert, ownedExperts } from "../../utils/sharedExpert";
+import { isRemoteShadowAgent } from "../../utils/remoteExpert";
+import {
+  CLOUD_COLLAB_UI_ENABLED,
+  MANAGED_EXPERT_UI_ENABLED,
+} from "../../config/features";
 import {
   matchesExpertLocation,
   type ExpertLocationFilter,
@@ -127,7 +132,8 @@ export default function ExpertsPage() {
   const isMobile = useIsMobile();
   const { agents, refresh: refreshAgents } = useAgent();
   const currentUser = useCurrentUser();
-  const canAddCloudExpert = navAllowed(currentUser, "bridge");
+  const canAddCloudExpert =
+    CLOUD_COLLAB_UI_ENABLED && navAllowed(currentUser, "bridge");
   const openCloudCollab = useCallback(() => {
     navigate("/bridge?create=1");
   }, [navigate]);
@@ -228,11 +234,21 @@ export default function ExpertsPage() {
   const ownedAgents = useMemo(() => ownedExperts(agents), [agents]);
   const [localAgents, setLocalAgents] = useState<OctopAgent[]>(agents);
   const expertAgents = useMemo(
-    () => localAgents.filter((item) => item.kind !== "team"),
+    () =>
+      localAgents.filter(
+        (item) =>
+          item.kind !== "team" &&
+          (CLOUD_COLLAB_UI_ENABLED || !isRemoteShadowAgent(item)),
+      ),
     [localAgents],
   );
   const teamAgents = useMemo(
-    () => localAgents.filter((item) => item.kind === "team"),
+    () =>
+      localAgents.filter(
+        (item) =>
+          item.kind === "team" &&
+          (CLOUD_COLLAB_UI_ENABLED || !isRemoteShadowAgent(item)),
+      ),
     [localAgents],
   );
   const visibleExpertAgents = useMemo(
@@ -262,7 +278,7 @@ export default function ExpertsPage() {
   const locationFilterControl = useMemo(
     () => (
       <ResourceAudienceFilter
-        includeCloud
+        includeCloud={CLOUD_COLLAB_UI_ENABLED}
         value={locationFilter}
         onChange={(value) => setLocationFilter(value as ExpertLocationFilter)}
       />
@@ -498,19 +514,23 @@ export default function ExpertsPage() {
                   }
                 : undefined
             }
-            moreActions={[
-              {
-                label: (
-                  <span className={styles.titleWithBeta}>
-                    {t("experts.managed.createTitle")}
-                    <BetaBadge />
-                  </span>
-                ),
-                onClick: () => setManagedOpen(true),
-                icon: <Cable size={14} />,
-                type: "default",
-              },
-            ]}
+            moreActions={
+              MANAGED_EXPERT_UI_ENABLED
+                ? [
+                    {
+                      label: (
+                        <span className={styles.titleWithBeta}>
+                          {t("experts.managed.createTitle")}
+                          <BetaBadge />
+                        </span>
+                      ),
+                      onClick: () => setManagedOpen(true),
+                      icon: <Cable size={14} />,
+                      type: "default",
+                    },
+                  ]
+                : undefined
+            }
           />
         </div>
       );
@@ -565,17 +585,19 @@ export default function ExpertsPage() {
                 </button>
               </Tooltip>
             ) : null}
-            <button
-              className={styles.toolbarBtn}
-              type="button"
-              onClick={() => setManagedOpen(true)}
-            >
-              <Cable size={14} />
-              <span className={styles.titleWithBeta}>
-                {t("experts.managed.createTitle")}
-                <BetaBadge />
-              </span>
-            </button>
+            {MANAGED_EXPERT_UI_ENABLED ? (
+              <button
+                className={styles.toolbarBtn}
+                type="button"
+                onClick={() => setManagedOpen(true)}
+              >
+                <Cable size={14} />
+                <span className={styles.titleWithBeta}>
+                  {t("experts.managed.createTitle")}
+                  <BetaBadge />
+                </span>
+              </button>
+            ) : null}
             <button
               className={styles.toolbarBtnPrimary}
               type="button"
@@ -739,7 +761,7 @@ export default function ExpertsPage() {
         ) : (
           <div className={styles.cardGrid}>
             {visibleTeamAgents.map((agent) => (
-              <div key={agent.agent_id}>
+              <div key={agent.agent_id} className={styles.teamCardCell}>
                 <TeamCard
                   agent={agent}
                   experts={pickableExperts}

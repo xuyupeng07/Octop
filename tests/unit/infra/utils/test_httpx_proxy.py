@@ -73,6 +73,32 @@ def test_ipv6_cidr_mount_key_is_parseable_url() -> None:
     assert cidr_network_from_mount_pattern(key) is not None
 
 
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ("::1", "all://[::1]"),
+        ("[::1]", "all://[::1]"),
+        ("[::1]:8080", "all://[::1]:8080"),
+        ("[2001:db8::1]", "all://[2001:db8::1]"),
+        ("192.168.1.10", "all://192.168.1.10"),
+        ("example.com", "all://*example.com"),
+    ],
+)
+def test_no_proxy_mount_key_is_parseable(token: str, expected: str) -> None:
+    key = no_proxy_mount_key(token)
+    assert key == expected
+    # Upstream httpx raises InvalidURL for bracketed IPv6 tokens ([::1]).
+    httpx.URL(key)
+
+
+def test_bracketed_ipv6_mount_key_keeps_port() -> None:
+    from httpx._utils import URLPattern
+
+    pattern = URLPattern(no_proxy_mount_key("[::1]:8080"))
+    assert pattern.matches(httpx.URL("http://[::1]:8080/"))
+    assert not pattern.matches(httpx.URL("http://[::1]:9090/"))
+
+
 def _is_direct(client: httpx.Client, url: str) -> bool:
     return client._transport_for_url(httpx.URL(url)) is client._transport
 
@@ -112,6 +138,32 @@ def test_ipv6_cidr_does_not_crash_client(proxy_env: dict[str, str]) -> None:
         assert _is_direct(client, "http://[2001:db8::1]/")
         assert _is_direct(client, "http://[::1]/")
         assert not _is_direct(client, "http://[2001:db9::1]/")
+
+
+def test_bracketed_ipv6_no_proxy_does_not_crash_client(
+    proxy_env: dict[str, str],
+) -> None:
+    """curl/Chrome-style NO_PROXY lists ``[::1]``; httpx parses it as port ':1]'."""
+    proxy_env["no"] = "127.0.0.1,localhost,::1,[::1]"
+    mounts = get_environment_proxies()
+    assert mounts.get("all://[::1]") is None
+    with httpx.Client() as client:
+        assert _is_direct(client, "http://[::1]:8088/health")
+        assert _is_direct(client, "http://127.0.0.1:8088/health")
+        assert not _is_direct(client, "http://example.com/")
+
+
+def test_malformed_no_proxy_token_is_skipped(
+    proxy_env: dict[str, str],
+) -> None:
+    """One bad env token must not break every httpx client in the process."""
+    proxy_env["no"] = "127.0.0.1,[::1]broken"
+    mounts = get_environment_proxies()
+    assert mounts.get("all://127.0.0.1") is None
+    for key in mounts:
+        httpx.URL(key)
+    with httpx.Client() as client:
+        assert _is_direct(client, "http://127.0.0.1:8088/health")
 
 
 def test_urlpattern_cidr_match_does_not_use_network_address_only() -> None:

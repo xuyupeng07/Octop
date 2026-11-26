@@ -11,6 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import PageShell, { pageShellStyles } from "../../../layouts/PageShell";
+import { MBTI_UI_ENABLED } from "../../../config/features";
 import { useAgent } from "../../../context/AgentContext";
 import { useIsMobile } from "../../../hooks/useIsMobile";
 import { usePathTabs } from "../../../hooks/usePathTabs";
@@ -38,7 +39,7 @@ export type PersonalizationTab =
   | "memory"
   | "channels";
 
-const PERSONALIZATION_TABS = [
+const ALL_PERSONALIZATION_TABS = [
   "skills",
   "subagents",
   "tools",
@@ -47,6 +48,10 @@ const PERSONALIZATION_TABS = [
   "memory",
   "channels",
 ] as const satisfies readonly PersonalizationTab[];
+
+const PERSONALIZATION_TABS: readonly PersonalizationTab[] = MBTI_UI_ENABLED
+  ? ALL_PERSONALIZATION_TABS
+  : ALL_PERSONALIZATION_TABS.filter((tab) => tab !== "mbti");
 
 const TAB_ICONS = {
   skills: Sparkles,

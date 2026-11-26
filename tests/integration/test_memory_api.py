@@ -37,7 +37,13 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _seed_memory(srv: Any, agent_id: str) -> None:
+def _seed_memory(
+    srv: Any,
+    agent_id: str,
+    *,
+    workspace_override: Any = None,
+    namespace_override: str | None = None,
+) -> None:
     """Populate the agent's memory.sqlite with one row per layer."""
     from octop_memory.core import Memory  # noqa: PLC0415
     from octop_memory.types import (  # noqa: PLC0415
@@ -49,7 +55,7 @@ def _seed_memory(srv: Any, agent_id: str) -> None:
         RawEvent,
     )
 
-    workspace = srv.app_runtime.agent_registry.resolve_workspace_dir(agent_id)
+    workspace = workspace_override or srv.app_runtime.agent_registry.resolve_workspace_dir(agent_id)
     row = srv.services.agent_repo.get(agent_id)
     cfg: dict[str, Any] = {}
     if row is not None and row.config_json:
@@ -63,7 +69,7 @@ def _seed_memory(srv: Any, agent_id: str) -> None:
             cfg = {}
     db_path = memory_db_path_for_cfg(workspace, cfg)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    namespace = memory_namespace(agent_id)
+    namespace = namespace_override or memory_namespace(agent_id)
 
     memory = Memory(
         namespace=namespace,
@@ -613,3 +619,104 @@ async def test_extract_config_limits_match_harness_validation(env_with_main_agen
     assert data["extract_max_tokens"] == 128
     assert data["extract_light_timeout_s"] == 3600
     assert data["extract_heavy_timeout_s"] == 30
+
+
+@pytest.mark.asyncio
+async def test_shared_viewer_memory_is_isolated(env_with_provider) -> None:
+    from tests.support.auth import create_user, resolve_user_id
+
+    client, srv, admin_auth = env_with_provider
+    owner_auth = await create_user(client, admin_auth, username="mem_owner")
+    peer_auth = await create_user(client, admin_auth, username="mem_peer")
+    response = await client.post(
+        "/api/agents/from-expert/default",
+        headers=owner_auth,
+        json={"name": "memory-shared-bot"},
+    )
+    assert response.status_code == 201, response.text
+    agent_id = response.json()["agent_id"]
+    response = await client.patch(
+        f"/api/agents/{agent_id}",
+        headers=owner_auth,
+        json={"is_shared": True},
+    )
+    assert response.status_code == 200, response.text
+    peer_id = await resolve_user_id(client, admin_auth, "mem_peer")
+    scope = srv.app_runtime.agent_registry.viewer_scope_for_agent(agent_id, peer_id)
+    assert scope is not None
+    _seed_memory(srv, agent_id)
+    _seed_memory(
+        srv,
+        agent_id,
+        workspace_override=scope.host_dir,
+        namespace_override=f"agent_{agent_id}__u{peer_id}",
+    )
+    from octop.api.common.memory_client import invalidate_cached_memory
+
+    invalidate_cached_memory(agent_id)
+    invalidate_cached_memory(agent_id, peer_id)
+
+    owner = await client.get(f"/api/agents/{agent_id}/memory/stats/counts", headers=owner_auth)
+    assert owner.status_code == 200, owner.text
+    assert owner.json()["atoms"] == 1
+
+    peer = await client.get(f"/api/agents/{agent_id}/memory/stats/counts", headers=peer_auth)
+    assert peer.status_code == 200, peer.text
+    assert peer.json()["atoms"] == 1
+    # The two scopes have independent stores; owner edits must not hit peer rows.
+    peer_atoms = await client.post(
+        f"/api/agents/{agent_id}/memory/atoms/list", headers=peer_auth, json={}
+    )
+    assert peer_atoms.status_code == 200, peer_atoms.text
+    assert peer_atoms.json()["items"][0]["id"] == "atom-1"
+    owner_atoms = await client.post(
+        f"/api/agents/{agent_id}/memory/atoms/list", headers=owner_auth, json={}
+    )
+    assert owner_atoms.status_code == 200, owner_atoms.text
+    assert owner_atoms.json()["items"][0]["id"] == "atom-1"
+
+
+@pytest.mark.asyncio
+async def test_shared_viewer_memory_settings_are_private(env_with_provider) -> None:
+    from tests.support.auth import create_user, resolve_user_id
+
+    client, _srv, admin_auth = env_with_provider
+    owner_auth = await create_user(client, admin_auth, username="settings_owner")
+    peer_auth = await create_user(client, admin_auth, username="settings_peer")
+    response = await client.post(
+        "/api/agents/from-expert/default",
+        headers=owner_auth,
+        json={"name": "memory-settings-bot"},
+    )
+    assert response.status_code == 201, response.text
+    agent_id = response.json()["agent_id"]
+    response = await client.patch(
+        f"/api/agents/{agent_id}",
+        headers=owner_auth,
+        json={"is_shared": True},
+    )
+    assert response.status_code == 200, response.text
+
+    owner_before = await client.get(
+        f"/api/agents/{agent_id}/memory/extract-config", headers=owner_auth
+    )
+    assert owner_before.status_code == 200, owner_before.text
+    assert owner_before.json()["memory_enabled"] is True
+
+    peer_put = await client.put(
+        f"/api/agents/{agent_id}/memory/extract-config",
+        headers=peer_auth,
+        json={"memory_enabled": False, "extract_idle_seconds": 120},
+    )
+    assert peer_put.status_code == 200, peer_put.text
+    assert peer_put.json()["memory_enabled"] is False
+
+    peer_get = await client.get(f"/api/agents/{agent_id}/memory/extract-config", headers=peer_auth)
+    assert peer_get.status_code == 200, peer_get.text
+    assert peer_get.json()["memory_enabled"] is False
+
+    owner_after = await client.get(
+        f"/api/agents/{agent_id}/memory/extract-config", headers=owner_auth
+    )
+    assert owner_after.status_code == 200, owner_after.text
+    assert owner_after.json()["memory_enabled"] is True

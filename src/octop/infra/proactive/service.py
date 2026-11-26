@@ -100,11 +100,13 @@ class ProactiveCareService:
         care_push_repo: CarePushRepo,
         agent_manager: AgentManager,
         timezone: str = "Asia/Shanghai",
+        viewer_user_id: int | None = None,
     ) -> None:
         self._gateway = gateway
         self._care_push_repo = care_push_repo
         self._agent_manager = agent_manager
         self._timezone = timezone or "Asia/Shanghai"
+        self._viewer_user_id = viewer_user_id
         self._picker = EpisodePicker(
             top_k=3,
             window_days=_DEFAULT_WINDOW_DAYS,
@@ -114,6 +116,16 @@ class ProactiveCareService:
     def replace_care_push_repo(self, care_push_repo: CarePushRepo) -> None:
         """Point dedup storage at a rebound control-plane pool."""
         self._care_push_repo = care_push_repo
+
+    def for_viewer(self, viewer_user_id: int) -> ProactiveCareService:
+        """Create a copy bound to one private memory scope."""
+        return ProactiveCareService(
+            gateway=self._gateway,
+            care_push_repo=self._care_push_repo,
+            agent_manager=self._agent_manager,
+            timezone=self._timezone,
+            viewer_user_id=int(viewer_user_id),
+        )
 
     async def run(
         self,
@@ -137,7 +149,7 @@ class ProactiveCareService:
 
         # 1. Get the Memory instance
         try:
-            agent = self._agent_manager.get_agent(agent_id)
+            agent = self._agent_manager.get_agent(agent_id, self._viewer_user_id)
             memory = agent.memory
             if memory is None:
                 logger.info(
@@ -173,7 +185,9 @@ class ProactiveCareService:
         # 3. Query pushed records
         try:
             pushed_ids = self._care_push_repo.list_pushed_episode_ids(
-                agent_id, after_days=_FALLBACK_WINDOW_DAYS
+                agent_id,
+                after_days=_FALLBACK_WINDOW_DAYS,
+                session_key=session_key if self._viewer_user_id is not None else None,
             )
         except Exception as exc:
             logger.warning(

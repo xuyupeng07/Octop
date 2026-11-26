@@ -25,9 +25,17 @@ from octop.infra.errors import OctopError
 
 def _server(ws: BackendWorkspace) -> SimpleNamespace:
     row = SimpleNamespace(agent_id="a1", user_id=1, is_shared=1, last_state="stopped")
+    profiles: dict[int, str] = {}
 
-    async def save(_agent_id: str, filename: str, content: str) -> None:
+    async def save(_agent_id: str, filename: str, content: str, **kwargs: object) -> None:
         await ws.awrite_text(filename, content, force=True)
+
+    async def save_account(_agent_id: str, user_id: int, content: str) -> None:
+        profiles[int(user_id)] = content
+        await ws.awrite_text("USER.md", content, force=True)
+
+    async def sync_account(_agent_id: str, user_id: int) -> str | None:
+        return profiles.get(int(user_id))
 
     return SimpleNamespace(
         services=SimpleNamespace(agent_repo=SimpleNamespace(get=MagicMock(return_value=row))),
@@ -35,6 +43,11 @@ def _server(ws: BackendWorkspace) -> SimpleNamespace:
             agent_registry=SimpleNamespace(
                 get_row=MagicMock(return_value=row),
                 workspace_for_agent=MagicMock(return_value=ws),
+                read_account_profile=MagicMock(
+                    side_effect=lambda _agent_id, user_id: profiles.get(int(user_id))
+                ),
+                sync_account_profile=AsyncMock(side_effect=sync_account),
+                save_account_profile=AsyncMock(side_effect=save_account),
                 save_manual_memory_document=AsyncMock(side_effect=save),
                 review_manual_memory_documents=AsyncMock(
                     return_value={
@@ -82,7 +95,7 @@ async def test_strong_memory_roundtrip_and_clear_for_stopped_agent(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("filename", ["MEMORY.md", "USER.md"])
-async def test_shared_agent_does_not_allow_non_owner_to_edit_strong_memory(
+async def test_shared_agent_allows_non_owner_to_edit_own_memory(
     tmp_path: Path, filename: str
 ) -> None:
     ws = BackendWorkspace(FilesystemBackend(root_dir=str(tmp_path), virtual_mode=True), tmp_path)
@@ -93,10 +106,8 @@ async def test_shared_agent_does_not_allow_non_owner_to_edit_strong_memory(
         if filename == "MEMORY.md"
         else (put_user_profile, UserProfileBody)
     )
-    with pytest.raises(OctopError):
-        await put_file("a1", body_type(content="forbidden"), user=other_user, server=server)
-    assert not ws.exists(filename)
-    server.app_runtime.agent_registry.save_manual_memory_document.assert_not_awaited()
+    await put_file("a1", body_type(content="viewer memory"), user=other_user, server=server)
+    assert ws.read_text(filename) == "viewer memory"
 
 
 @pytest.mark.asyncio

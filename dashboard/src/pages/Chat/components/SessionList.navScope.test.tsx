@@ -3,6 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, vi } from "vitest";
 
+vi.mock("../../../config/features", () => ({
+  MBTI_UI_ENABLED: false,
+  UPDATE_UI_ENABLED: false,
+  CLOUD_COLLAB_UI_ENABLED: true,
+  MANAGED_EXPERT_UI_ENABLED: true,
+}));
 vi.mock("../../Experts/components/EditAgentDrawer", () => ({
   default: () => null,
 }));

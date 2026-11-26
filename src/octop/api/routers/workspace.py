@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
@@ -11,6 +12,7 @@ from fastapi.responses import Response, StreamingResponse
 from octop_harness.backends.utils import BackendOperationNotSupportedError
 from pydantic import BaseModel
 
+from octop.api.common.agent import require_agent_row
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
 from octop.api.common.content_disposition import content_disposition
 from octop.api.common.workspace import (
@@ -22,6 +24,10 @@ from octop.api.common.workspace import (
     workspace_api_path,
 )
 from octop.api.deps import current_user, get_server
+from octop.infra.agents.workspace.visibility import (
+    row_is_visible_to_viewer,
+    workspace_relative_path,
+)
 from octop.infra.backend.mention_index import collect_mention_paths
 from octop.infra.backend.tree_listing import dedupe_tree_rows
 from octop.infra.backup.workspace_archive import export_workspace_zip, import_workspace_zip
@@ -37,6 +43,62 @@ from octop.infra.utils.doc_edit import DocConverter, get_doc_converter
 logger = logging.getLogger(__name__)
 
 _PROTECTED_PREFIX = "_builtin_skills"
+
+
+def _effective_viewer_id(user: Any, as_user: int | None) -> Any:
+    return as_user if as_user is not None else getattr(user, "id", None)
+
+
+def _can_see_shared_definition(row: Any, user: Any, as_user: int | None) -> bool:
+    if bool(getattr(user, "is_admin", False)):
+        return True
+    viewer_id = _effective_viewer_id(user, as_user)
+    return row.user_id is not None and str(row.user_id) == str(viewer_id)
+
+
+def _viewer_visible_path(
+    path: str,
+    *,
+    workspace_dir: str | Path,
+    from_workspace: bool,
+) -> str:
+    return workspace_relative_path(path, workspace_dir=workspace_dir, from_workspace=from_workspace)
+
+
+def _assert_viewer_path_visible(
+    path: str,
+    *,
+    row: Any,
+    user: Any,
+    as_user: int | None,
+    workspace_dir: str | Path,
+    from_workspace: bool,
+) -> None:
+    if _can_see_shared_definition(row, user, as_user):
+        return
+    rel = _viewer_visible_path(path, workspace_dir=workspace_dir, from_workspace=from_workspace)
+    if not row_is_visible_to_viewer(rel):
+        raise OctopError(ErrorCode.NOT_FOUND, f"cannot read {path!r}")
+
+
+def _assert_viewer_can_write(
+    path: str,
+    *,
+    row: Any,
+    user: Any,
+    as_user: int | None,
+    workspace_dir: str | Path,
+    from_workspace: bool,
+) -> None:
+    if _can_see_shared_definition(row, user, as_user):
+        return
+    rel = _viewer_visible_path(path, workspace_dir=workspace_dir, from_workspace=from_workspace)
+    # The pinyu directory itself is a mixed directory: only the private
+    # enterprise archive is writable; the method documents are hidden.
+    if rel == "pinyu":
+        raise OctopError(ErrorCode.NOT_FOUND, f"cannot write {path!r}")
+    if not row_is_visible_to_viewer(rel):
+        raise OctopError(ErrorCode.NOT_FOUND, f"cannot write {path!r}")
 
 
 def _assert_workspace_mutable(path: str) -> str:
@@ -129,18 +191,39 @@ async def list_tree(
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
     """Single-level directory listing under ``path`` (agent must be running)."""
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_running_workspace(
-        agent_id, user=user, as_user=as_user, server=server, owner_only=True
+        agent_id, user=user, as_user=as_user, server=server, owner_only=False
     )
     io_path = _workspace_io_path(path, from_workspace=from_workspace)
+    _assert_viewer_path_visible(
+        io_path,
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=from_workspace,
+    )
     result = await ws.als(io_path)
     if result is None:
         raise OctopError(ErrorCode.NOT_FOUND, f"cannot list {path!r}")
     entries = getattr(result, "entries", None) or []
     rows = [file_info_to_dict(f) for f in entries]
     if not is_host_absolute_path(io_path):
-        for row in rows:
-            row["path"] = reanchor_entry_path(str(row.get("path") or ""), parent=io_path)
+        for item in rows:
+            item["path"] = reanchor_entry_path(str(item.get("path") or ""), parent=io_path)
+    if not _can_see_shared_definition(row, user, as_user):
+        rows = [
+            item
+            for item in rows
+            if row_is_visible_to_viewer(
+                workspace_relative_path(
+                    str(item.get("path") or ""),
+                    workspace_dir=ws.workspace_dir,
+                    from_workspace=True,
+                )
+            )
+        ]
     return dedupe_tree_rows(rows, parent=io_path)
 
 
@@ -172,8 +255,18 @@ async def read_file(
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     """Read a UTF-8 text file."""
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_agent_workspace(agent_id, user=user, as_user=as_user, server=server)
-    content = await ws.aread_text(_workspace_io_path(path, from_workspace=from_workspace))
+    io_path = _workspace_io_path(path, from_workspace=from_workspace)
+    _assert_viewer_path_visible(
+        io_path,
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=from_workspace,
+    )
+    content = await ws.aread_text(io_path)
     if content is None:
         raise OctopError(ErrorCode.NOT_FOUND, f"cannot read {path!r}")
     return {"path": path, "content": coerce_read_content(content)}
@@ -190,8 +283,17 @@ async def write_file(
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     """Overwrite ``path`` with ``body.content`` (text)."""
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_running_workspace(
-        agent_id, user=user, as_user=as_user, server=server, owner_only=True
+        agent_id, user=user, as_user=as_user, server=server, owner_only=False
+    )
+    _assert_viewer_can_write(
+        _workspace_io_path(path, from_workspace=from_workspace),
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=from_workspace,
     )
     converter = get_doc_converter(path)
     if converter is not None:
@@ -239,8 +341,17 @@ async def mkdir_workspace_dir(
     """Create a directory (and parents) under the agent workspace."""
     _ = from_workspace  # API surface; mutations always use workspace-relative paths.
     rel = _assert_workspace_mutable(path)
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_running_workspace(
-        agent_id, user=user, as_user=as_user, server=server, owner_only=True
+        agent_id, user=user, as_user=as_user, server=server, owner_only=False
+    )
+    _assert_viewer_can_write(
+        rel,
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=True,
     )
     try:
         await ws.amkdir(rel)
@@ -269,8 +380,17 @@ async def delete_workspace_file(
     """Remove a file or directory tree from the agent workspace."""
     _ = from_workspace
     rel = _assert_workspace_mutable(path)
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_running_workspace(
-        agent_id, user=user, as_user=as_user, server=server, owner_only=True
+        agent_id, user=user, as_user=as_user, server=server, owner_only=False
+    )
+    _assert_viewer_can_write(
+        rel,
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=True,
     )
     try:
         await ws.adelete(rel)
@@ -299,9 +419,19 @@ async def move_workspace_file(
     _ = from_workspace
     src = _assert_workspace_mutable(path)
     dest = _assert_workspace_mutable(body.destination)
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_running_workspace(
-        agent_id, user=user, as_user=as_user, server=server, owner_only=True
+        agent_id, user=user, as_user=as_user, server=server, owner_only=False
     )
+    for candidate in (src, dest):
+        _assert_viewer_can_write(
+            candidate,
+            row=row,
+            user=user,
+            as_user=as_user,
+            workspace_dir=ws.workspace_dir,
+            from_workspace=True,
+        )
     try:
         await ws.amove(src, dest)
     except Exception as exc:
@@ -321,10 +451,19 @@ async def upload_file(
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     """Upload a binary file via multipart ``file=@...``."""
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_running_workspace(
-        agent_id, user=user, as_user=as_user, server=server, owner_only=True
+        agent_id, user=user, as_user=as_user, server=server, owner_only=False
     )
     target = path or f"/{file.filename or 'upload.bin'}"
+    _assert_viewer_can_write(
+        _workspace_io_path(target, from_workspace=from_workspace),
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=from_workspace,
+    )
     data = await file.read()
     try:
         await ws.aupload_bytes(
@@ -352,8 +491,17 @@ async def download_file(
     outputs (Desktop, ``~/.octop/agents/…``, workspace tree) but denied for
     sensitive system roots (``/etc``, ``.harness-browser``, ``.octop-browser``, Windows system dirs).
     """
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_agent_workspace(agent_id, user=user, as_user=as_user, server=server)
     io_path = _workspace_io_path(path, from_workspace=from_workspace)
+    _assert_viewer_path_visible(
+        io_path,
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=from_workspace,
+    )
     if is_host_absolute_path(io_path) and not is_allowed_host_download_abs_path(
         io_path,
         workspace=ws.workspace_dir,
@@ -386,8 +534,17 @@ async def read_doc(
 ) -> dict[str, Any]:
     """Read an editable document (e.g. ``.docx``) as Markdown for online editing."""
     converter = _ensure_editable_doc(path)
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_agent_workspace(agent_id, user=user, as_user=as_user, server=server)
     io_path = _workspace_io_path(path, from_workspace=from_workspace)
+    _assert_viewer_path_visible(
+        io_path,
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=from_workspace,
+    )
     try:
         blob = await ws.adownload_bytes(io_path)
     except PermissionError as exc:
@@ -418,7 +575,16 @@ async def write_doc(
     _ = from_workspace  # Mutations always use workspace-relative paths.
     rel = _assert_workspace_mutable(path)
     converter = _ensure_editable_doc(path)
+    row = require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     ws = await require_running_workspace(agent_id, user=user, as_user=as_user, server=server)
+    _assert_viewer_can_write(
+        rel,
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=True,
+    )
     try:
         data = converter.from_markdown(body.content)
     except Exception as exc:
@@ -449,7 +615,19 @@ async def preview_media(
     """Stream an image or video inline for dashboard tool-result previews."""
     path_agent = _agent_id_from_media_source(source)
     effective_agent = path_agent or agent_id
+    row = require_agent_row(effective_agent, user=user, as_user=as_user, server=server)
     ws = await require_running_workspace(effective_agent, user=user, as_user=as_user, server=server)
+    source_path = source
+    if source.startswith("file://"):
+        source_path = backend_workspace_path(source) or source
+    _assert_viewer_path_visible(
+        source_path,
+        row=row,
+        user=user,
+        as_user=as_user,
+        workspace_dir=ws.workspace_dir,
+        from_workspace=False,
+    )
     payload = await resolve_preview_payload(
         source=source,
         workspace=ws,

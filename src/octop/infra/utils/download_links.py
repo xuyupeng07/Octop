@@ -26,6 +26,8 @@ class DownloadLink:
     path: Path
     owner_id: int
     expires_at: float
+    # Set for links meant to be rendered in a browser tab instead of downloaded.
+    media_type: str | None = None
 
 
 class DownloadLinkStore:
@@ -41,6 +43,7 @@ class DownloadLinkStore:
         data: bytes,
         *,
         owner_id: int,
+        media_type: str | None = None,
         now: float | None = None,
     ) -> DownloadLink:
         ts = time.time() if now is None else now
@@ -57,6 +60,7 @@ class DownloadLinkStore:
             path=path,
             owner_id=owner_id,
             expires_at=ts + self.ttl_seconds,
+            media_type=media_type,
         )
         with self._lock:
             self._links[token] = link

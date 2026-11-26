@@ -30,7 +30,7 @@ interface ColumnHandlers {
   onToggleEnabled: (job: CronJob) => void;
   onExecuteNow: (job: CronJob) => void;
   onEdit: (job: CronJob) => void;
-  onDelete: (jobId: string) => void;
+  onDelete: (job: CronJob) => void;
   t: TFunction;
   timeZone: string;
   /** Pin leading/trailing columns (disable on narrow screens). */
@@ -311,15 +311,13 @@ export const createColumns = (
           {
             key: "edit",
             label: handlers.t("common.edit"),
-            disabled: record.enabled,
             onClick: () => handlers.onEdit(record),
           },
           {
             key: "delete",
             label: handlers.t("common.delete"),
-            disabled: record.enabled,
             danger: true,
-            onClick: () => handlers.onDelete(record.id),
+            onClick: () => handlers.onDelete(record),
           },
         ];
 

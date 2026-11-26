@@ -620,6 +620,7 @@ class OctopServer:
             care_push_repo=self.services.repos.care_push_repo,
             is_agent_busy=registry.is_agent_active,
             default_timezone=config.default_timezone,
+            settings_repo=self.services.repos.settings_repo,
         )
         registry.set_proactive_scheduler(proactive_scheduler)
 
@@ -630,6 +631,7 @@ class OctopServer:
         user_mgr = UserManager(self.services)
         await user_mgr.boot()
         await proactive_scheduler.start_all()
+        await proactive_scheduler.start_all_scoped()
 
         from octop.infra.auth.mfa import MfaService
 

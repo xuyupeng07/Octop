@@ -32,12 +32,11 @@ interface ChatSidebarPanelProps {
   onFetchAllSessions: () => void;
   onSelectSession: (sessionId: string, agentId: string) => void;
   onAgentSelect: (agentId: string) => void;
+  /** Open the right-hand expert-details drawer from an expert avatar. */
+  onOpenAgentProfile?: (agentId: string) => void;
   /** Start a fresh chat from an expert row (classic + minimal). */
   onNewChatWithAgent: (agentId: string) => void;
-  onDeleteSession: (
-    id: string,
-    compact: boolean,
-  ) => void | Promise<boolean | null | void>;
+  onDeleteSession: (id: string) => void | Promise<boolean | null | void>;
   onRenameSession: (id: string, name: string) => void;
   onPinSession: (id: string, pinned: boolean) => void;
   onForkSession: (id: string, agentId?: string | null) => void;
@@ -71,6 +70,7 @@ export default function ChatSidebarPanel({
   onFetchAllSessions,
   onSelectSession,
   onAgentSelect,
+  onOpenAgentProfile,
   onNewChatWithAgent,
   onDeleteSession,
   onRenameSession,
@@ -134,6 +134,7 @@ export default function ChatSidebarPanel({
       onSelect={onSelectSession}
       onAgentSelect={onAgentSelect}
       onNewChat={onNewChatWithAgent}
+      onOpenProfile={onOpenAgentProfile}
       onDelete={onDeleteSession}
       onRename={onRenameSession}
       onPin={onPinSession}

@@ -96,7 +96,7 @@ async def test_manual_review_serializes_profile_edits_without_changing_session(
 
     service = SimpleNamespace(reconcile_manual_documents=review)
     agent = SimpleNamespace(_memory_runtime=SimpleNamespace(service=service))
-    monkeypatch.setattr(manager, "workspace_for_agent", lambda _: ws)
+    monkeypatch.setattr(manager, "workspace_for_agent", lambda _agent_id, viewer_user_id=None: ws)
     monkeypatch.setattr(manager, "get_agent", lambda _: agent)
     task = asyncio.create_task(manager.review_manual_memory_documents("a1"))
     assert await asyncio.to_thread(entered.wait, 2)
@@ -129,7 +129,7 @@ async def test_stopped_agent_manual_review_closes_temporary_runtime(
 
     ws = BackendWorkspace(FilesystemBackend(root_dir=str(tmp_path), virtual_mode=True), tmp_path)
     ws.write_text("USER.md", "Current profile", force=True)
-    monkeypatch.setattr(manager, "workspace_for_agent", lambda _: ws)
+    monkeypatch.setattr(manager, "workspace_for_agent", lambda _agent_id, viewer_user_id=None: ws)
 
     def stopped(_: str) -> Any:
         raise OctopError(ErrorCode.AGENT_NOT_RUNNING, "stopped")
@@ -3289,3 +3289,72 @@ async def test_restore_respects_runtime_capability_and_expert_scope(
     finally:
         for row in rows:
             await manager.stop(row.agent_id)
+
+
+def test_scoped_harness_config_isolates_workspace_and_memory(
+    manager: AgentManager, tmp_path: Path
+) -> None:
+    from octop.infra.agents.workspace.scopes import ViewerWorkspace
+
+    _seed_test_provider(manager)
+    owner = tmp_path / "agents" / "01AGENT"
+    (owner / "skills" / "demo").mkdir(parents=True)
+    (owner / "skills" / "demo" / "SKILL.md").write_text("skill", encoding="utf-8")
+    scope = ViewerWorkspace(
+        host_dir=tmp_path / "agents" / ".users" / "01AGENT" / "2",
+        harness_dir=str(tmp_path / "agents" / ".users" / "01AGENT" / "2"),
+        runtime_key="01AGENT__u2",
+        user_id=2,
+        owner_host_dir=owner,
+    )
+    row = _row(
+        config_json=json.dumps(
+            {
+                "workspace_dir": str(owner),
+                "memory": {"memory_enabled": False},
+            }
+        )
+    )
+    cfg = manager._build_harness_config(row, scope=scope)
+
+    assert cfg.name == "agent_01AGENT__u2"
+    assert Path(cfg.workspace_dir) == scope.host_dir
+    assert cfg.skills_dir is not None
+    assert str(owner / "skills") in [str(item) for item in cfg.skills_dir]
+    memory_backend = getattr(cfg, "memory_backend", None)
+    if isinstance(memory_backend, dict) and memory_backend.get("type") == "sqlite":
+        assert str(scope.host_dir) in str(memory_backend.get("db_path") or "")
+    permissions = list(cfg.permissions or [])
+    assert permissions
+    allow_index = next(
+        index
+        for index, permission in enumerate(permissions)
+        if permission.mode == "allow" and str(scope.host_dir) + "/**" in permission.paths
+    )
+    definition_index = next(
+        index
+        for index, permission in enumerate(permissions)
+        if permission.mode == "deny" and "/**/SOUL.md" in permission.paths
+    )
+    assert definition_index < allow_index
+    denied = {
+        path for permission in permissions if permission.mode == "deny" for path in permission.paths
+    }
+    assert str(manager.paths.agents_dir) + "/**" in denied
+
+    from octop_harness.middleware.filesystem_guard import filesystem_guard_block_reason
+
+    assert filesystem_guard_block_reason(
+        permissions, tool_name="write_file", params={"file_path": "SOUL.md"}
+    )
+    assert filesystem_guard_block_reason(
+        permissions,
+        tool_name="write_file",
+        params={"file_path": "shared/pinyu/method.md"},
+    )
+    assert (
+        filesystem_guard_block_reason(
+            permissions, tool_name="write_file", params={"file_path": "USER.md"}
+        )
+        is None
+    )

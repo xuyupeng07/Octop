@@ -5,6 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+# Packaged slugs that were renamed. Workspaces created before the rename keep
+# the old copy under the previous slug; migration replaces it in place.
+RENAMED_SUPPLEMENTS: dict[str, str] = {
+    "octop-assistant": "pinyuai-assistant",
+}
+
 
 def supplements_dir() -> Path:
     """Directory of packaged skill supplements (``<slug>/SKILL.md``)."""
@@ -51,3 +57,21 @@ async def install_supplements(workspace: Any) -> None:
         pairs.extend(_skill_files(skill))
     if pairs:
         await workspace.aupload_many(pairs)
+
+
+async def migrate_renamed_supplements(workspace: Any) -> list[str]:
+    """Replace workspace copies of packaged skills whose slug was renamed.
+
+    The packaged skill is installed fresh under its new slug; the old directory
+    is dropped so its Octop-era name does not linger in the skills list.
+    """
+    migrated: list[str] = []
+    for old_slug, new_slug in RENAMED_SUPPLEMENTS.items():
+        if not await workspace.aexists(f"skills/{old_slug}/SKILL.md"):
+            continue
+        await workspace.adelete(f"skills/{old_slug}")
+        packaged = supplements_dir() / new_slug / "SKILL.md"
+        if packaged.is_file() and not await workspace.aexists(f"skills/{new_slug}/SKILL.md"):
+            await workspace.aupload_many(_skill_files(packaged))
+        migrated.append(old_slug)
+    return migrated

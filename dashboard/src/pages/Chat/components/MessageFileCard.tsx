@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { Tooltip } from "antd";
 import { Download, Eye, Paperclip } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { downloadAuthFile } from "../../../components/AuthFileDownloadLink";
@@ -105,29 +106,31 @@ export function MessageFileCard({
         </span>
       </div>
       {previewable && (
+        <Tooltip title={t("common.preview")} mouseEnterDelay={0.35}>
+          <button
+            type="button"
+            className={styles.messageFileActionBtn}
+            onClick={openPreview}
+            aria-label={t("common.preview")}
+          >
+            <Eye size={15} strokeWidth={2} />
+          </button>
+        </Tooltip>
+      )}
+      <Tooltip title={t("common.download")} mouseEnterDelay={0.35}>
         <button
           type="button"
           className={styles.messageFileActionBtn}
-          onClick={openPreview}
-          title={t("common.preview")}
-          aria-label={t("common.preview")}
+          onClick={(e) => {
+            e.stopPropagation();
+            void handleDownload();
+          }}
+          disabled={loading}
+          aria-label={t("common.download")}
         >
-          <Eye size={15} strokeWidth={2} />
+          <Download size={15} strokeWidth={2} />
         </button>
-      )}
-      <button
-        type="button"
-        className={styles.messageFileActionBtn}
-        onClick={(e) => {
-          e.stopPropagation();
-          void handleDownload();
-        }}
-        disabled={loading}
-        title={t("common.download")}
-        aria-label={t("common.download")}
-      >
-        <Download size={15} strokeWidth={2} />
-      </button>
+      </Tooltip>
     </div>
   );
 }

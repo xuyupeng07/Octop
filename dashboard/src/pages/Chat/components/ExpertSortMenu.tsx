@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Dropdown } from "antd";
+import { Dropdown, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import { ArrowUpDown } from "lucide-react";
 import type { ExpertSortMode } from "../utils/pinnedExpertsPrefs";
@@ -32,22 +32,24 @@ export default function ExpertSortMenu({
     onClick: () => onChange(value),
   }));
   const current = labelFor(mode);
+  const label = t("chat.expertSortLabel", "排序：{{mode}}", {
+    mode: current,
+  });
   return (
     <Dropdown
       menu={{ items, selectedKeys: [mode] }}
       trigger={["click"]}
       placement="bottomRight"
     >
-      <button
-        type="button"
-        className={styles.expertSortBtn}
-        aria-label={t("chat.expertSortLabel", "排序：{{mode}}", {
-          mode: current,
-        })}
-        title={current}
-      >
-        <ArrowUpDown size={14} strokeWidth={2} aria-hidden />
-      </button>
+      <Tooltip title={label} mouseEnterDelay={0.3}>
+        <button
+          type="button"
+          className={styles.expertSortBtn}
+          aria-label={label}
+        >
+          <ArrowUpDown size={14} strokeWidth={2} aria-hidden />
+        </button>
+      </Tooltip>
     </Dropdown>
   );
 }

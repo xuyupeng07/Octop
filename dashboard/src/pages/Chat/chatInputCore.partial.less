@@ -250,7 +250,8 @@
   border-radius: var(--fn-radius-full);
   border: none;
   background: transparent;
-  color: var(--fn-text-quaternary);
+  /* One step above quaternary: enabled controls must not read as disabled. */
+  color: var(--fn-text-tertiary);
   cursor: pointer;
   transition:
     color var(--fn-transition-fast),
@@ -381,7 +382,8 @@
   border-radius: var(--fn-radius-full);
   border: none;
   background: transparent;
-  color: var(--fn-text-quaternary);
+  /* Match .secondaryBtn so the right-side action row reads as one group. */
+  color: var(--fn-text-tertiary);
   cursor: pointer;
   transition:
     color var(--fn-transition-fast),

@@ -1,5 +1,5 @@
 /**
- * Harness browser profile for one Octop user.
+ * Harness browser profile for one PinYu AI user.
  *
  * Shared across that user's agents and conversations. The backend also
  * derives this from the authenticated user and ignores client-supplied names.

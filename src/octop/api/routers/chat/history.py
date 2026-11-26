@@ -7,8 +7,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response
 
 from octop.api.common.agent import agent_is_shared, require_agent_row
 from octop.api.common.agent_workspace import resolve_agent_workspace_dir
@@ -183,14 +183,22 @@ def _history_migration_payload(server: Any, *, agent_id: str, user_id: int) -> d
     }
 
 
-def _agent_facing_workspace_dir(server: Any, agent_id: str) -> Path:
+def _agent_facing_workspace_dir(
+    server: Any,
+    agent_id: str,
+    viewer_user_id: int | None = None,
+) -> Path:
     """Agent-visible workspace_dir for artifact path joins (not host root_dir map)."""
     registry = getattr(getattr(server, "app_runtime", None), "agent_registry", None)
+    if registry is not None and hasattr(registry, "viewer_scope_for_agent"):
+        scope = registry.viewer_scope_for_agent(agent_id, viewer_user_id)
+        if scope is not None:
+            return Path(scope.harness_dir)
     if registry is not None and hasattr(registry, "get_config"):
         facing = agent_facing_workspace_dir_from_config(registry.get_config(agent_id))
         if facing:
             return Path(facing)
-    return resolve_agent_workspace_dir(server, agent_id)
+    return resolve_agent_workspace_dir(server, agent_id, viewer_user_id)
 
 
 def _require_thread(
@@ -242,7 +250,8 @@ async def list_threads(
     bound = thread_registry.get_bound_thread_id(
         ThreadRegistry.dashboard_key(agent_id=agent_id, user_id=effective_uid)
     )
-    workspace_dir = _agent_facing_workspace_dir(server, agent_id)
+    viewer_user_id = as_user if as_user is not None else getattr(user, "id", None)
+    workspace_dir = _agent_facing_workspace_dir(server, agent_id, viewer_user_id)
     hub = server.app_runtime.gateway.ws_hub
     hitl_store = server.app_runtime.gateway.processor.hitl_coordinator.store
     awaiting_ids = hitl_store.pending_thread_ids(agent_id=agent_id, user_id=effective_uid)
@@ -515,7 +524,8 @@ async def get_thread_history(
         agent_id=agent_id,
         user_id=None if row.contributed else effective_uid,
     )
-    workspace_dir = _agent_facing_workspace_dir(server, agent_id)
+    viewer_user_id = as_user if as_user is not None else getattr(user, "id", None)
+    workspace_dir = _agent_facing_workspace_dir(server, agent_id, viewer_user_id)
     return {
         "thread_id": thread_id,
         "messages": messages,
@@ -781,7 +791,6 @@ async def delete_thread(
     agent_id: str,
     thread_id: str,
     as_user: int | None = None,
-    compact: bool | None = Query(default=None),
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> Response:
@@ -791,11 +800,9 @@ async def delete_thread(
     the thread row in place so the caller can retry, instead of dropping
     the only handle to data that is still on disk.
 
-    ``compact=true`` rebuilds the SQLite file before the response returns,
-    so the file can shrink immediately. The expert pauses while that runs.
-    ``compact=false`` only deletes the rows. It does not vacuum. Idle
-    maintenance reclaims the free space later, once the freelist is large
-    enough. Omitting ``compact`` keeps the previous empty 204.
+    This endpoint only removes rows. It never rebuilds the SQLite file, so
+    the expert stays available and the request returns immediately. Idle
+    maintenance returns the freed space to the disk later.
     """
     _require_thread(server, agent_id, thread_id, user, as_user, write=True)
     if server.app_runtime.gateway.ws_hub.is_turn_active(thread_id):
@@ -804,10 +811,7 @@ async def delete_thread(
             error_message(ErrorCode.THREAD_TURN_ACTIVE.value, "en"),
         )
     registry = server.app_runtime.agent_registry
-    if compact is False:
-        await registry.delete_thread_checkpoint(agent_id, thread_id, reclaim=False)
-    else:
-        await registry.delete_thread_checkpoint(agent_id, thread_id)
+    await registry.delete_thread_checkpoint(agent_id, thread_id, reclaim=False)
     server.app_runtime.gateway.thread_registry.delete_thread(thread_id)
     runtime = getattr(server, "app_runtime", None)
     trajectory = getattr(runtime, "trajectory_service", None) if runtime is not None else None
@@ -816,13 +820,4 @@ async def delete_thread(
             trajectory.delete_for_thread(thread_id)
         except Exception:
             logger.exception("trajectory cascade delete failed thread=%s", thread_id)
-    if compact is None:
-        return Response(status_code=204)
-    compacted = False
-    scheduled = False
-    if compact:
-        compact_now = getattr(registry, "compact_agent_database", None)
-        if callable(compact_now):
-            compacted = bool(await compact_now(agent_id))
-        scheduled = not compacted
-    return JSONResponse({"compacted": compacted, "scheduled": scheduled})
+    return Response(status_code=204)

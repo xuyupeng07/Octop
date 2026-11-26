@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { Dropdown, Switch } from "antd";
+import { Dropdown, Switch, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import { useTranslation } from "react-i18next";
 import {
@@ -12,6 +12,7 @@ import {
   Pencil,
   Trash2,
   GitFork,
+  MessageSquarePlus,
 } from "lucide-react";
 import { confirmDeleteConversation } from "../utils/deleteConversation";
 import type { Session } from "../hooks/useSessions";
@@ -29,10 +30,9 @@ interface ChatTitleBarProps {
   onRename: (id: string, name: string) => void;
   onPin: (id: string, pinned: boolean) => void;
   onFork: (id: string) => void;
-  onDelete: (
-    id: string,
-    compact: boolean,
-  ) => void | Promise<boolean | null | void>;
+  onDelete: (id: string) => void | Promise<boolean | null | void>;
+  /** Always-visible new-session entry at the start of the title row. */
+  onNewChat?: () => void;
   forkDisabled?: boolean;
   forkDisabledHint?: string;
   isTeam?: boolean;
@@ -62,25 +62,28 @@ export function ChatSidePanelToggle({
     : t("chat.openSidePanel", "展开侧栏");
 
   return (
-    <span
-      className={styles.chatSideToggleWrap}
+    <Tooltip
       title={disabled ? disabledHint : label}
+      placement="bottom"
+      mouseEnterDelay={0.3}
     >
-      <button
-        type="button"
-        className={styles.chatSideToggle}
-        onClick={onToggle}
-        disabled={disabled}
-        aria-label={label}
-        aria-expanded={open}
-      >
-        {open ? (
-          <PanelRightClose size={16} strokeWidth={1.8} aria-hidden />
-        ) : (
-          <PanelRightOpen size={16} strokeWidth={1.8} aria-hidden />
-        )}
-      </button>
-    </span>
+      <span className={styles.chatSideToggleWrap}>
+        <button
+          type="button"
+          className={styles.chatSideToggle}
+          onClick={onToggle}
+          disabled={disabled}
+          aria-label={label}
+          aria-expanded={open}
+        >
+          {open ? (
+            <PanelRightClose size={16} strokeWidth={1.8} aria-hidden />
+          ) : (
+            <PanelRightOpen size={16} strokeWidth={1.8} aria-hidden />
+          )}
+        </button>
+      </span>
+    </Tooltip>
   );
 }
 
@@ -91,6 +94,7 @@ export default function ChatTitleBar({
   onPin,
   onFork,
   onDelete,
+  onNewChat,
   forkDisabled,
   forkDisabledHint,
   isTeam = false,
@@ -164,9 +168,7 @@ export default function ChatTitleBar({
         icon: <Trash2 size={14} />,
         danger: true,
         onClick: () => {
-          confirmDeleteConversation(t, (compact) =>
-            onDelete(session.id, compact),
-          );
+          confirmDeleteConversation(t, () => onDelete(session.id));
         },
       },
     ],
@@ -186,6 +188,30 @@ export default function ChatTitleBar({
 
   return (
     <div className={styles.chatTitleBar}>
+      {onNewChat ? (
+        <>
+          <Tooltip
+            title={t("chat.newSession")}
+            placement="bottom"
+            mouseEnterDelay={0.4}
+          >
+            <button
+              type="button"
+              className={styles.chatTitleNewChat}
+              onClick={onNewChat}
+              aria-label={t("chat.newSession")}
+            >
+              <span className={styles.chatTitleNewChatIcon} aria-hidden>
+                <MessageSquarePlus size={15} strokeWidth={1.9} />
+              </span>
+              <span className={styles.chatTitleNewChatLabel}>
+                {t("chat.newSession")}
+              </span>
+            </button>
+          </Tooltip>
+          <span className={styles.chatTitleNewChatDivider} aria-hidden />
+        </>
+      ) : null}
       <div className={styles.chatTitleLeft}>
         <SessionChannelIcon
           channelType={session.channelType}
@@ -237,20 +263,21 @@ export default function ChatTitleBar({
                 : styles.chatTitleActions
             }
           >
-            <button
-              type="button"
-              className={styles.chatTitleEditBtn}
-              onClick={() => setIsEditing(true)}
-              onPointerDown={(event) => {
-                // 避免失焦解除禁用后，同一次点击又重新打开编辑。
-                if (isEditing) event.preventDefault();
-              }}
-              disabled={isEditing}
-              aria-label={t("common.edit")}
-              title={t("common.edit")}
-            >
-              <Pencil size={14} strokeWidth={2} aria-hidden />
-            </button>
+            <Tooltip title={t("common.edit")} mouseEnterDelay={0.3}>
+              <button
+                type="button"
+                className={styles.chatTitleEditBtn}
+                onClick={() => setIsEditing(true)}
+                onPointerDown={(event) => {
+                  // 避免失焦解除禁用后，同一次点击又重新打开编辑。
+                  if (isEditing) event.preventDefault();
+                }}
+                disabled={isEditing}
+                aria-label={t("common.edit")}
+              >
+                <Pencil size={14} strokeWidth={2} aria-hidden />
+              </button>
+            </Tooltip>
             <Dropdown
               menu={{ items: menuItems }}
               trigger={["click"]}
@@ -258,13 +285,15 @@ export default function ChatTitleBar({
               open={moreOpen}
               onOpenChange={setMoreOpen}
             >
-              <button
-                type="button"
-                className={styles.chatTitleEditBtn}
-                aria-label={t("common.more", "更多")}
-              >
-                <MoreVertical size={14} strokeWidth={2} aria-hidden />
-              </button>
+              <Tooltip title={t("common.more", "更多")} mouseEnterDelay={0.3}>
+                <button
+                  type="button"
+                  className={styles.chatTitleEditBtn}
+                  aria-label={t("common.more", "更多")}
+                >
+                  <MoreVertical size={14} strokeWidth={2} aria-hidden />
+                </button>
+              </Tooltip>
             </Dropdown>
           </div>
         </div>

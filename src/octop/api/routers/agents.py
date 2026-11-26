@@ -8,11 +8,13 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from octop.api.common.agent import (
     apply_agent_audience,
     assert_agent_access_row,
     assert_agent_owner,
+    require_agent_row,
 )
 from octop.api.common.agent_runtime import AgentRuntimeFields, persisted_agent_settings
 from octop.api.common.validators import assert_user_backend_root_dirs
@@ -37,6 +39,7 @@ from octop.infra.agents.settings.runtime_limits import (
     AGENT_RUNTIME_CONFIG_KEYS,
     agent_runtime_values,
 )
+from octop.infra.agents.workspace.scopes import list_shared_files, shared_workspace_policy
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.users.groups import RESOURCE_EXPERT, GroupAccess
 from octop.infra.users.permissions import user_has_permission
@@ -65,6 +68,13 @@ class AgentCreateBody(AgentRuntimeFields):
     skill_package_ids: list[str] | None = None
     knowledge_base_ids: list[str] | None = None
     mcp_servers: list[str] | None = None
+
+
+class SharedWorkspaceBody(BaseModel):
+    """Extra definition globs for a shared expert's viewer workspaces."""
+
+    include: list[str] = Field(default_factory=list, max_length=100)
+    exclude: list[str] = Field(default_factory=list, max_length=100)
 
 
 class AgentPatchBody(AgentRuntimeFields):
@@ -572,9 +582,24 @@ async def get_agent_avatar(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> Response:
-    """Return the uploaded avatar bytes. Owner or shared-agent viewers."""
-    workspace = await require_agent_workspace(agent_id, user=user, server=server, owner_only=False)
-    found = await read_workspace_avatar(workspace)
+    """Return the uploaded avatar bytes. Owner or shared-agent viewers.
+
+    Avatars are expert-profile assets, not per-user data.  Serve the owner's
+    workspace avatar to shared viewers too: a viewer workspace intentionally
+    does not copy ``.octop/avatar.*``, and reading the viewer scope here would
+    make the shared card fall back to the default Lucide icon.
+    """
+    require_agent_row(agent_id, user=user, as_user=None, server=server)
+    assert server.app_runtime is not None
+    registry = server.app_runtime.agent_registry
+    workspace = registry.workspace_for_agent(agent_id)
+    found = await read_workspace_avatar(workspace) if workspace is not None else None
+    if found is None:
+        # Defensive compatibility: older builds may have placed an avatar in a
+        # viewer scope before avatars became shared profile assets.
+        viewer_workspace = registry.workspace_for_agent(agent_id, getattr(user, "id", None))
+        if viewer_workspace is not None:
+            found = await read_workspace_avatar(viewer_workspace)
     if found is None:
         raise OctopError(ErrorCode.NOT_FOUND, "avatar not uploaded")
     data, media_type = found
@@ -667,3 +692,103 @@ async def agent_status(
         ],
         "memory_maintenance": _memory_maintenance_status(server, agent_id),
     }
+
+
+def _require_owner(server: Any, agent_id: str, user: Any) -> Any:
+    assert server.app_runtime is not None
+    row = server.app_runtime.agent_registry.get_row(agent_id)
+    if row is None:
+        raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
+    assert_agent_owner(row, user)
+    return row
+
+
+def _clean_share_globs(values: list[str], *, field: str) -> list[str]:
+    out: list[str] = []
+    for raw in values:
+        text = str(raw or "").strip().replace("\\", "/")
+        if not text:
+            continue
+        if len(text) > 200 or ".." in text.split("/") or text.startswith("/"):
+            raise OctopError(
+                ErrorCode.SLASH_BAD_ARGS,
+                f"{field} must be a workspace-relative glob (got {raw!r})",
+            )
+        out.append(text)
+    return list(dict.fromkeys(out))
+
+
+@router.get(
+    "/{agent_id}/shared-workspace",
+    summary="Get shared-expert workspace include/exclude globs",
+)
+async def get_shared_workspace(
+    agent_id: str,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    """Owner-only view of the extra definition globs used for viewer workspaces."""
+    _require_owner(server, agent_id, user)
+    assert server.app_runtime is not None
+    cfg = server.app_runtime.agent_registry.get_config(agent_id)
+    raw = cfg.get("shared_workspace")
+    section = raw if isinstance(raw, dict) else {}
+    raw_include = section.get("include")
+    raw_exclude = section.get("exclude")
+    include = [str(item) for item in raw_include] if isinstance(raw_include, list) else []
+    exclude = [str(item) for item in raw_exclude] if isinstance(raw_exclude, list) else []
+    return {"include": include, "exclude": exclude}
+
+
+@router.get(
+    "/{agent_id}/shared-workspace/preview",
+    summary="Preview files a shared-expert viewer workspace receives",
+)
+async def preview_shared_workspace(
+    agent_id: str,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    """Owner-only list of definition files (path + size) that will be shared."""
+    _require_owner(server, agent_id, user)
+    assert server.app_runtime is not None
+    registry = server.app_runtime.agent_registry
+    workspace = registry.workspace_for_agent(agent_id)
+    if workspace is None:
+        raise OctopError(ErrorCode.AGENT_NOT_FOUND, f"agent {agent_id!r} not found")
+    files = await list_shared_files(
+        workspace, shared_workspace_policy(registry.get_config(agent_id))
+    )
+    return {"count": len(files), "files": files}
+
+
+@router.put(
+    "/{agent_id}/shared-workspace",
+    summary="Set shared-expert workspace include/exclude globs",
+)
+async def put_shared_workspace(
+    agent_id: str,
+    body: SharedWorkspaceBody,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    """Persist extra definition globs; live viewer runtimes restart on next use.
+
+    Defaults always include prompt markdown + skills and always exclude user
+    data (USER.md, MEMORY.md, output/, inbound/, outbound/, memory, sessions).
+    Use ``include`` for extra method directories (for example ``pinyu/**``) and
+    ``exclude`` for instance files inside them (for example the company archive).
+    """
+    _require_owner(server, agent_id, user)
+    include = _clean_share_globs(body.include, field="include")
+    exclude = _clean_share_globs(body.exclude, field="exclude")
+    assert server.app_runtime is not None
+    registry = server.app_runtime.agent_registry
+    cfg = dict(registry.get_config(agent_id))
+    if include or exclude:
+        cfg["shared_workspace"] = {"include": include, "exclude": exclude}
+    else:
+        cfg.pop("shared_workspace", None)
+    registry.persist_harness_config(agent_id, cfg)
+    await registry.refresh_shared_workspaces(agent_id)
+    return {"include": include, "exclude": exclude}

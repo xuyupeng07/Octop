@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Dropdown } from "antd";
+import { Dropdown, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import {
   Eye,
@@ -102,28 +102,35 @@ export default function ExpertNavActions({
       className={styles.expertNavActions}
       onClick={(e) => e.stopPropagation()}
     >
-      <button
-        type="button"
-        className={newChatClass}
-        aria-label={t("chatWelcome.newChat")}
+      <Tooltip
         title={t("chatWelcome.newChat")}
-        onClick={(e) => {
-          e.stopPropagation();
-          onNewChat();
-        }}
+        placement="bottom"
+        mouseEnterDelay={0.35}
       >
-        <MessageSquarePlus size={14} strokeWidth={1.75} aria-hidden />
-      </button>
-      <Dropdown menu={{ items }} trigger={["click"]} placement="bottomRight">
         <button
           type="button"
-          className={moreClass}
-          aria-label={t("common.more")}
-          aria-haspopup="menu"
-          onClick={(e) => e.stopPropagation()}
+          className={newChatClass}
+          aria-label={t("chatWelcome.newChat")}
+          onClick={(e) => {
+            e.stopPropagation();
+            onNewChat();
+          }}
         >
-          <MoreVertical size={14} strokeWidth={2} aria-hidden />
+          <MessageSquarePlus size={14} strokeWidth={1.75} aria-hidden />
         </button>
+      </Tooltip>
+      <Dropdown menu={{ items }} trigger={["click"]} placement="bottomRight">
+        <Tooltip title={t("common.more")} mouseEnterDelay={0.35}>
+          <button
+            type="button"
+            className={moreClass}
+            aria-label={t("common.more")}
+            aria-haspopup="menu"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MoreVertical size={14} strokeWidth={2} aria-hidden />
+          </button>
+        </Tooltip>
       </Dropdown>
     </span>
   );

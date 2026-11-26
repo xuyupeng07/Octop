@@ -101,7 +101,7 @@ describe("handleDeleteSession", () => {
 
     let deleted: boolean | null | undefined;
     await act(async () => {
-      deleted = await result.current.handleDeleteSession(THREAD, false);
+      deleted = await result.current.handleDeleteSession(THREAD);
     });
 
     expect(deleted).toBeNull();

@@ -1,5 +1,6 @@
 import { Tag, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
+import { MBTI_UI_ENABLED } from "../config/features";
 
 interface MbtiPersonaTagProps {
   value: string | null | undefined;
@@ -16,6 +17,7 @@ export default function MbtiPersonaTag({
 }: MbtiPersonaTagProps) {
   const { t } = useTranslation();
 
+  if (!MBTI_UI_ENABLED) return null;
   if (!value && !showDefault) return null;
 
   const code = value?.toUpperCase() ?? "";

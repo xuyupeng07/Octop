@@ -641,9 +641,9 @@ export function useSessions(agentId: string | null) {
   }, [agentId]);
 
   const deleteSession = useCallback(
-    async (id: string, compact: boolean) => {
+    async (id: string) => {
       if (!agentId || !id) return false;
-      const deleted = await deleteConversation(agentId, id, compact, t);
+      const deleted = await deleteConversation(agentId, id, t);
       if (deleted !== true) return deleted;
       setModuleSessions((prev) => prev.filter((s) => s.id !== id));
       chatStore.removeSession(id);

@@ -11,9 +11,10 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, field_validator, model_validator
 
-from octop.api.common.agent import require_agent_owner_row
+from octop.api.common.agent import require_agent_row
 from octop.api.deps import current_user, get_server
 from octop.infra.db.repos.proactive_care_config import ProactiveCareConfig
+from octop.infra.proactive.scope_config import load_scope_config, save_scope_config
 
 router = APIRouter()
 
@@ -104,8 +105,19 @@ async def get_proactive_care_config(
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
     """Read the agent's proactive care push configuration, returning defaults if not configured."""
-    require_agent_owner_row(agent_id, user=user, as_user=None, server=server)
-    cfg = server.services.repos.proactive_care_config_repo.get(agent_id)
+    row = require_agent_row(agent_id, user=user, as_user=None, server=server)
+    user_id = int(getattr(user, "id", 0))
+    repo = server.services.repos.proactive_care_config_repo
+    if row.user_id is not None and int(row.user_id) == user_id:
+        cfg = repo.get(agent_id)
+    else:
+        cfg = load_scope_config(
+            repo,
+            agent_id,
+            user_id,
+            settings_repo=server.services.repos.settings_repo,
+        )
+        _get_proactive_scheduler(server).ensure_viewer(agent_id, user_id)
     return _config_to_dict(cfg)
 
 
@@ -126,7 +138,9 @@ async def put_proactive_care_config(
     - min_interval_hours <= max_interval_hours
     - min_interval_hours >= 1
     """
-    require_agent_owner_row(agent_id, user=user, as_user=None, server=server)
+    row = require_agent_row(agent_id, user=user, as_user=None, server=server)
+    user_id = int(getattr(user, "id", 0))
+    is_owner = row.user_id is not None and int(row.user_id) == user_id
 
     cfg = ProactiveCareConfig(
         agent_id=agent_id,
@@ -136,10 +150,18 @@ async def put_proactive_care_config(
         min_interval_hours=body.min_interval_hours,
         max_interval_hours=body.max_interval_hours,
     )
-    server.services.repos.proactive_care_config_repo.upsert(cfg)
-
-    # Immediately update the scheduler task
     scheduler = _get_proactive_scheduler(server)
-    scheduler.reschedule(agent_id)
+    if is_owner:
+        server.services.repos.proactive_care_config_repo.upsert(cfg)
+        scheduler.reschedule(agent_id)
+    else:
+        save_scope_config(
+            server.services.repos.settings_repo,
+            agent_id,
+            user_id,
+            _config_to_dict(cfg),
+        )
+        scoped = scheduler.ensure_viewer(agent_id, user_id)
+        scoped.reschedule(agent_id)
 
     return _config_to_dict(cfg)
