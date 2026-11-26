@@ -28,7 +28,7 @@
 docker compose -f deploy/docker/docker-compose.yml up -d --build
 ```
 
-访问 `http://localhost:8088`。设置了合格的 `OCTOP_DEFAULT_PASSWORD`（≥8 位且同时包含字母和数字）时，首次启动会创建管理员，并把凭据写入 `/data/.octop/credential.txt`。未设置，或密码被策略拒绝（过短、缺字母/数字、常见弱密码）时，**不**自动建账号，打开页面走设置向导；向导口令在 `/data/.octop/octop-login.txt`（`credential.txt` 里也有说明）。在向导里自行设置管理员密码。
+访问 `http://localhost:8088`。设置了合格的 `OCTOP_DEFAULT_PASSWORD`（≥8 位且同时包含字母和数字）时，首次启动会创建管理员，并把凭据写入 `/data/.octop/credential.txt`。之后每次启动都会把该变量重新应用到管理员账号，所以重新部署一定落在配置里的密码上；如果希望保留在控制台里改过的密码，设 `OCTOP_KEEP_ADMIN_PASSWORD=1`。未设置，或密码被策略拒绝（过短、缺字母/数字、常见弱密码）时，**不**自动建账号，打开页面走设置向导；向导口令在 `/data/.octop/octop-login.txt`（`credential.txt` 里也有说明）。在向导里自行设置管理员密码。
 
 Compose 将多 agent 服务的文件描述符限制设为 65535。服务启动时也会在继承的 hard limit 内将 soft limit 提升至最多 65535，并记录实际限额。已有容器需重新创建才能应用 Compose 限额变化；仅重启不会改变容器的 hard limit。
 
@@ -65,7 +65,8 @@ bash deploy/docker/docker_build.sh
 |------|--------|------|
 | `HOME` | `/data` | 必须为 `/data`，数据目录映射到 `~/.octop` |
 | `OCTOP_PORT` | `8088` | HTTP 服务端口 |
-| `OCTOP_DEFAULT_PASSWORD` | _(未设置)_ | 首次管理员密码（≥8 位，字母+数字）。合格则 `octop init` 建账号；未设置或不合格则走 Web 设置向导 |
+| `OCTOP_DEFAULT_PASSWORD` | _(未设置)_ | 管理员密码（≥8 位，字母+数字）。首次启动执行 `octop init`；之后每次启动都重新应用到管理员账号；未设置或不合格则走 Web 设置向导 |
+| `OCTOP_KEEP_ADMIN_PASSWORD` | _(未设置)_ | 设为 `1` 时不再按 `OCTOP_DEFAULT_PASSWORD` 同步密码，保留在控制台里改过的密码 |
 | `OCTOP_ADMIN_USERNAME` | `admin` | 首次管理员用户名 |
 | `OCTOP_DATABASE_URL` | — | PostgreSQL DSN（或其他 `OCTOP_DATABASE_*`，见 [configuration.md](../docs/configuration.md)） |
 | `OCTOP_DATABASE_DRIVER` | — | 通过环境变量覆盖时：`sqlite` \| `postgresql` |
@@ -94,6 +95,7 @@ Compose 可在 `deploy/docker/.env` 中配置上述变量。注意：`.env` 只�
 - Compose 默认将宿主机 `~/.octop` 挂载到容器 `/data/.octop`
 - `docker run` 示例使用命名卷 `octop-data`
 - 首次启动：`OCTOP_DEFAULT_PASSWORD` 合格则执行 `octop init` 并写入 `credential.txt`；未设置或不合格则不建管理员，向导口令写入 `/data/.octop/octop-login.txt`，打开页面完成设置（容器不会因弱密码退出）。
+- 之后每次启动：环境变量优先。entrypoint 会把 `OCTOP_DEFAULT_PASSWORD` 重新应用到管理员账号（只有库里的哈希不一致时才写库，值没变的重启不会让在线会话失效），并重写 `credential.txt`。设 `OCTOP_KEEP_ADMIN_PASSWORD=1` 可关闭该同步。
 
 ### Kubernetes
 

@@ -28,7 +28,7 @@ From the repository root:
 docker compose -f deploy/docker/docker-compose.yml up -d --build
 ```
 
-Open `http://localhost:8088`. A valid `OCTOP_DEFAULT_PASSWORD` (≥8 characters with letters and digits) creates the admin on first boot and writes credentials to `/data/.octop/credential.txt`. If the variable is unset, or the password fails policy (too short, missing letters/digits, or a common password), **no** admin is created — open the dashboard and complete the setup wizard. The wizard unlock password is in `/data/.octop/octop-login.txt` (also noted in `credential.txt`).
+Open `http://localhost:8088`. A valid `OCTOP_DEFAULT_PASSWORD` (≥8 characters with letters and digits) creates the admin on first boot and writes credentials to `/data/.octop/credential.txt`. On every later boot the same variable is re-applied to the admin account, so a redeploy always lands on the configured password — set `OCTOP_KEEP_ADMIN_PASSWORD=1` if a password changed in the console must survive restarts. If the variable is unset, or the password fails policy (too short, missing letters/digits, or a common password), **no** admin is created — open the dashboard and complete the setup wizard. The wizard unlock password is in `/data/.octop/octop-login.txt` (also noted in `credential.txt`).
 
 Compose sets the open-file limit to 65535 for multi-agent workloads. Server startup also raises the soft limit up to 65535 within the inherited hard limit and logs the effective limits. Recreate existing containers to apply changed Compose limits; a restart alone does not change their hard limit.
 
@@ -65,7 +65,8 @@ bash deploy/docker/docker_build.sh
 |----------|---------|-------------|
 | `HOME` | `/data` | Must be `/data` so `~/.octop` maps to the data volume |
 | `OCTOP_PORT` | `8088` | HTTP listen port |
-| `OCTOP_DEFAULT_PASSWORD` | _(unset)_ | First-run admin password (≥8 chars, letters + digits). Valid → `octop init`; unset or rejected → web setup wizard |
+| `OCTOP_DEFAULT_PASSWORD` | _(unset)_ | Admin password (≥8 chars, letters + digits). First boot → `octop init`; every later boot re-applies it to the admin account. Unset or rejected → web setup wizard |
+| `OCTOP_KEEP_ADMIN_PASSWORD` | _(unset)_ | Set `1` to stop re-applying `OCTOP_DEFAULT_PASSWORD` on restart, keeping a password changed in the console |
 | `OCTOP_ADMIN_USERNAME` | `admin` | Initial admin username |
 | `OCTOP_DATABASE_URL` | — | PostgreSQL DSN (or other `OCTOP_DATABASE_*`; see [configuration.md](../docs/configuration.md)) |
 | `OCTOP_DATABASE_DRIVER` | — | `sqlite` \| `postgresql` when overriding defaults via env |
@@ -97,6 +98,7 @@ image to receive these dependencies; restarting an older image is insufficient.
 - Compose mounts host `~/.octop` → container `/data/.octop`
 - `docker run` example uses named volume `octop-data`
 - First boot: a valid `OCTOP_DEFAULT_PASSWORD` runs `octop init` and writes `credential.txt`; unset or rejected passwords skip admin creation and write the wizard unlock password to `/data/.octop/octop-login.txt`. The container does not exit because of a weak default.
+- Later boots: the env password wins. The entrypoint re-applies `OCTOP_DEFAULT_PASSWORD` to the admin account (only when the stored hash differs, so live sessions survive a restart that changes nothing) and rewrites `credential.txt`. Set `OCTOP_KEEP_ADMIN_PASSWORD=1` to opt out.
 
 ### Kubernetes
 

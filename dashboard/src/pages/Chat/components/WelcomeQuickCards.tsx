@@ -11,7 +11,7 @@ interface WelcomeQuickCardsProps {
   showToggle: boolean;
   expanded: boolean;
   onToggle: () => void;
-  onPromptClick: (text: string, options?: { prefill?: boolean }) => void;
+  onPromptClick: (text: string) => void;
   sectionTitleRef: React.Ref<HTMLSpanElement>;
 }
 
@@ -48,7 +48,6 @@ export default function WelcomeQuickCards({
                   card.expertName
                     ? withExpertMention(card.prompt, card.expertName)
                     : card.prompt,
-                  { prefill: Boolean(card.expertName) },
                 )
               }
             >

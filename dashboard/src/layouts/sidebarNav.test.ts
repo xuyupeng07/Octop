@@ -52,7 +52,10 @@ describe("sidebarNav", () => {
     expect(new Set(keys)).toEqual(
       new Set(
         SIDEBAR_NAV_KEYS.filter(
-          (key) => CLOUD_COLLAB_UI_ENABLED || key !== "bridge",
+          // token-usage moved to the account menu; the saved-layout key stays.
+          (key) =>
+            key !== "token-usage" &&
+            (CLOUD_COLLAB_UI_ENABLED || key !== "bridge"),
         ),
       ),
     );

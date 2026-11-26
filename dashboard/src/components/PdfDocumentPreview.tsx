@@ -13,20 +13,14 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { Button, Drawer, Tooltip } from "antd";
-import {
-  ListTree,
-  Maximize2,
-  Minus,
-  Plus,
-  RotateCcw,
-  Scan,
-} from "lucide-react";
+import { ListTree, Maximize2, Scan } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Document, Page, pdfjs } from "react-pdf";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -36,6 +30,15 @@ import "react-pdf/dist/Page/TextLayer.css";
 import cx from "classnames";
 
 import { useIsMobile } from "../hooks/useIsMobile";
+import { useWheelZoom, type WheelZoomPoint } from "../hooks/useWheelZoom";
+import DocumentZoomControl from "./DocumentZoomControl";
+import {
+  captureZoomAnchor,
+  centerZoomAnchor,
+  clampDocZoom,
+  restoreZoomAnchor,
+  type ZoomAnchor,
+} from "./documentZoom";
 import styles from "./PdfDocumentPreview.module.less";
 import DocumentPreviewLoading from "./DocumentPreviewLoading";
 
@@ -239,6 +242,9 @@ export default function PdfDocumentPreview({
   const [numPages, setNumPages] = useState(0);
   const [pageWidth, setPageWidth] = useState(720);
   const [zoom, setZoom] = useState(1);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const zoomAnchorRef = useRef<ZoomAnchor | null>(null);
   const [fitMode, setFitMode] = useState<FitMode>("width");
   const [loadFailed, setLoadFailed] = useState(false);
   const [docReady, setDocReady] = useState(false);
@@ -293,6 +299,7 @@ export default function PdfDocumentPreview({
     setNumPages(0);
     setLoadFailed(false);
     setZoom(1);
+    zoomAnchorRef.current = null;
     setFitMode("width");
     setDocReady(false);
     setFirstPageReady(false);
@@ -569,6 +576,8 @@ export default function PdfDocumentPreview({
     (mode: Exclude<FitMode, "manual">) => {
       const el = scrollRef.current;
       if (!el || pageWidth <= 0) return;
+      // Fit modes are viewport-driven, not pointer-anchored.
+      zoomAnchorRef.current = null;
       if (mode === "width") {
         setZoom(1);
         return;
@@ -620,16 +629,65 @@ export default function PdfDocumentPreview({
     scrollToPage(clamped);
   }, [pageInput, numPages, currentPage, scrollToPage]);
 
-  const bumpZoom = useCallback((next: number) => {
-    setFitMode("manual");
-    setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next)));
-  }, []);
+  /** Keep the page point under the pointer (or viewport centre) while zooming. */
+  const applyManualZoom = useCallback(
+    (next: number, anchor: ZoomAnchor | null) => {
+      zoomAnchorRef.current = anchor;
+      setFitMode("manual");
+      setZoom(clampDocZoom(next, MIN_ZOOM, MAX_ZOOM));
+    },
+    [],
+  );
+
+  const handleControlZoom = useCallback(
+    (next: number) => {
+      const el = scrollRef.current;
+      applyManualZoom(next, el ? centerZoomAnchor(el, zoomRef.current) : null);
+    },
+    [applyManualZoom],
+  );
+
+  const handleWheelZoom = useCallback(
+    (next: number, point: WheelZoomPoint) => {
+      const el = scrollRef.current;
+      applyManualZoom(
+        next,
+        el
+          ? captureZoomAnchor(el, zoomRef.current, point.clientX, point.clientY)
+          : null,
+      );
+    },
+    [applyManualZoom],
+  );
+
+  const handleResetZoom = useCallback(() => {
+    const el = scrollRef.current;
+    applyManualZoom(1, el ? centerZoomAnchor(el, zoomRef.current) : null);
+  }, [applyManualZoom]);
+
+  useWheelZoom({
+    targetRef: scrollRef,
+    enabled: !bootLoading && numPages > 0,
+    zoom,
+    minZoom: MIN_ZOOM,
+    maxZoom: MAX_ZOOM,
+    onZoom: handleWheelZoom,
+  });
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const anchor = zoomAnchorRef.current;
+    if (!el || !anchor) return;
+    zoomAnchorRef.current = null;
+    restoreZoomAnchor(el, anchor, zoom);
+  }, [zoom]);
 
   const handleRetry = useCallback(() => {
     setLoadFailed(false);
     setDocReady(false);
     setFirstPageReady(false);
     setNumPages(0);
+    zoomAnchorRef.current = null;
     setPageRatios([]);
     measuredRatioPagesRef.current = new Set();
     setCurrentPage(1);
@@ -815,33 +873,14 @@ export default function PdfDocumentPreview({
               <span className={styles.pdfPageTotal}>{numPages}</span>
             </span>
           ) : null}
-          <Button
-            type="text"
-            size="small"
-            icon={<Minus size={14} />}
-            aria-label={t("workspace.pdfZoomOut", "Zoom out")}
-            disabled={zoom <= MIN_ZOOM || bootLoading}
-            onClick={() => bumpZoom(zoom - ZOOM_STEP)}
-          />
-          <span className={styles.pdfZoomLabel}>{Math.round(zoom * 100)}%</span>
-          <Button
-            type="text"
-            size="small"
-            icon={<Plus size={14} />}
-            aria-label={t("workspace.pdfZoomIn", "Zoom in")}
-            disabled={zoom >= MAX_ZOOM || bootLoading}
-            onClick={() => bumpZoom(zoom + ZOOM_STEP)}
-          />
-          <Button
-            type="text"
-            size="small"
-            icon={<RotateCcw size={14} />}
-            aria-label={t("workspace.pdfZoomReset", "Reset zoom")}
-            disabled={zoom === 1 || bootLoading}
-            onClick={() => {
-              setFitMode("manual");
-              setZoom(1);
-            }}
+          <DocumentZoomControl
+            zoom={zoom}
+            minZoom={MIN_ZOOM}
+            maxZoom={MAX_ZOOM}
+            step={ZOOM_STEP}
+            disabled={bootLoading}
+            onZoomChange={handleControlZoom}
+            onReset={handleResetZoom}
           />
           <span className={styles.pdfFitSeg} role="group">
             <Tooltip title={t("workspace.pdfFitWidth", "Fit width")}>

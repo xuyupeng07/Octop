@@ -99,6 +99,29 @@ class ThreadRow:
         )
 
 
+@dataclass(frozen=True)
+class AdminConversationSummary:
+    """Scope-wide roll-up shown above the admin conversation list."""
+
+    conversations: int = 0
+    active_users: int = 0
+    experts: int = 0
+    messages: int = 0
+    user_messages: int = 0
+    assistant_messages: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    model_calls: int = 0
+    turns: int = 0
+
+
+def _like_contains(value: str) -> str:
+    """Build a ``LIKE`` pattern that treats ``%``, ``_`` and ``\\`` literally."""
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 def clip_thread_title(title: str, *, max_len: int = 40) -> str:
     """Bound stored thread titles; longer names end with an ellipsis.
 
@@ -295,6 +318,158 @@ class ThreadRepo:
                 (agent_id, user_id, limit),
             ).fetchall()
         return map_rows(rows, ThreadRow)
+
+    def _admin_where(
+        self,
+        *,
+        user_id: int | None,
+        agent_id: str | None,
+        channel_type: str | None,
+        start_ts: int | None,
+        end_ts: int | None,
+        keyword: str | None,
+    ) -> tuple[str, list[object]]:
+        """Filters shared by the admin list, its roll-up and the Excel export."""
+        clauses = ["t.last_active > 0"]
+        params: list[object] = []
+        if user_id is not None:
+            clauses.append("t.user_id = ?")
+            params.append(int(user_id))
+        if agent_id:
+            clauses.append("t.agent_id = ?")
+            params.append(agent_id)
+        if channel_type:
+            clauses.append("t.channel_type = ?")
+            params.append(channel_type)
+        if start_ts is not None:
+            clauses.append("t.last_active >= ?")
+            params.append(int(start_ts))
+        if end_ts is not None:
+            clauses.append("t.last_active < ?")
+            params.append(int(end_ts))
+        if keyword and keyword.strip():
+            pattern = _like_contains(keyword.strip())
+            clauses.append(
+                "(LOWER(COALESCE(t.title, '')) LIKE LOWER(?) ESCAPE '\\' "
+                "OR EXISTS ("
+                "SELECT 1 FROM thread_messages m "
+                "WHERE m.thread_id = t.thread_id "
+                "AND LOWER(m.message_json) LIKE LOWER(?) ESCAPE '\\'"
+                "))"
+            )
+            params.extend([pattern, pattern])
+        return " AND ".join(clauses), params
+
+    def list_admin(
+        self,
+        *,
+        user_id: int | None = None,
+        agent_id: str | None = None,
+        channel_type: str | None = None,
+        start_ts: int | None = None,
+        end_ts: int | None = None,
+        keyword: str | None = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[ThreadRow], int]:
+        """One page of conversations across every user (admin console).
+
+        Empty threads (``last_active = 0``) are excluded: a usage audit is about
+        conversations that actually had a turn. ``keyword`` matches the title or
+        any projected message body — an intentional full scan for admin search.
+        """
+        where_sql, params = self._admin_where(
+            user_id=user_id,
+            agent_id=agent_id,
+            channel_type=channel_type,
+            start_ts=start_ts,
+            end_ts=end_ts,
+            keyword=keyword,
+        )
+        with self._db.connect() as conn:
+            total_row = conn.execute(
+                f"SELECT COUNT(*) AS total FROM threads t WHERE {where_sql}",  # noqa: S608 - clauses are fixed
+                tuple(params),
+            ).fetchone()
+            rows = conn.execute(
+                f"SELECT t.* FROM threads t WHERE {where_sql} "  # noqa: S608 - clauses are fixed
+                "ORDER BY t.last_active DESC, t.thread_id DESC LIMIT ? OFFSET ?",
+                (*params, max(1, int(limit)), max(0, int(offset))),
+            ).fetchall()
+        total = int(total_row["total"]) if total_row is not None else 0
+        return map_rows(rows, ThreadRow), total
+
+    def summarize_admin(
+        self,
+        *,
+        user_id: int | None = None,
+        agent_id: str | None = None,
+        channel_type: str | None = None,
+        start_ts: int | None = None,
+        end_ts: int | None = None,
+        keyword: str | None = None,
+    ) -> AdminConversationSummary:
+        """Roll-up over the same filter scope as :meth:`list_admin`."""
+        where_sql, params = self._admin_where(
+            user_id=user_id,
+            agent_id=agent_id,
+            channel_type=channel_type,
+            start_ts=start_ts,
+            end_ts=end_ts,
+            keyword=keyword,
+        )
+        with self._db.connect() as conn:
+            counts = conn.execute(
+                f"SELECT COUNT(*) AS conversations, "
+                f"COUNT(DISTINCT t.user_id) AS active_users, "
+                f"COUNT(DISTINCT t.agent_id) AS experts "
+                f"FROM threads t WHERE {where_sql}",  # noqa: S608 - clauses are fixed
+                tuple(params),
+            ).fetchone()
+            messages = conn.execute(
+                f"SELECT COUNT(*) AS messages, "
+                f"COALESCE(SUM(CASE WHEN m.role IN ('human', 'user') THEN 1 ELSE 0 END), 0) "
+                f"AS user_messages, "
+                f"COALESCE(SUM(CASE WHEN m.role IN ('ai', 'assistant') THEN 1 ELSE 0 END), 0) "
+                f"AS assistant_messages "
+                f"FROM thread_messages m WHERE EXISTS ("
+                f"SELECT 1 FROM threads t WHERE t.thread_id = m.thread_id AND {where_sql}"
+                f")",  # noqa: S608 - clauses are fixed
+                tuple(params),
+            ).fetchone()
+            usage = conn.execute(
+                f"SELECT COALESCE(SUM(u.input_tokens), 0) AS input_tokens, "
+                f"COALESCE(SUM(u.output_tokens), 0) AS output_tokens, "
+                f"COALESCE(SUM(u.total_tokens), 0) AS total_tokens, "
+                f"COALESCE(SUM(u.model_calls), 0) AS model_calls, "
+                f"COUNT(*) AS turns "
+                f"FROM usage_log u WHERE EXISTS ("
+                f"SELECT 1 FROM threads t WHERE t.thread_id = u.thread_id AND {where_sql}"
+                f")",  # noqa: S608 - clauses are fixed
+                tuple(params),
+            ).fetchone()
+        return AdminConversationSummary(
+            conversations=int(counts["conversations"]) if counts else 0,
+            active_users=int(counts["active_users"]) if counts else 0,
+            experts=int(counts["experts"]) if counts else 0,
+            messages=int(messages["messages"]) if messages else 0,
+            user_messages=int(messages["user_messages"]) if messages else 0,
+            assistant_messages=int(messages["assistant_messages"]) if messages else 0,
+            input_tokens=int(usage["input_tokens"]) if usage else 0,
+            output_tokens=int(usage["output_tokens"]) if usage else 0,
+            total_tokens=int(usage["total_tokens"]) if usage else 0,
+            model_calls=int(usage["model_calls"]) if usage else 0,
+            turns=int(usage["turns"]) if usage else 0,
+        )
+
+    def distinct_channel_types(self) -> list[str]:
+        """Channel kinds that have at least one used conversation."""
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT channel_type FROM threads "
+                "WHERE last_active > 0 ORDER BY channel_type"
+            ).fetchall()
+        return [str(row["channel_type"]) for row in rows if row["channel_type"]]
 
     def set_contributed(self, thread_id: str, contributed: bool) -> None:
         with self._db.transaction() as conn:

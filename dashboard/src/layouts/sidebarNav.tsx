@@ -66,7 +66,11 @@ export interface NavSection {
   items: NavItem[];
 }
 
-/** Every nav item key the sidebar can show. Keep in sync with `SIDEBAR_NAV_KEYS` in `octop.infra.users.preferences`. */
+/**
+ * Every nav item key the sidebar can show. Keep in sync with `SIDEBAR_NAV_KEYS`
+ * in `octop.infra.users.preferences`. `token-usage` is legacy — it now lives in
+ * the account menu, but stays listed so saved layouts still validate.
+ */
 export const SIDEBAR_NAV_KEYS = [
   "chat",
   "experts",
@@ -82,6 +86,7 @@ export const SIDEBAR_NAV_KEYS = [
   "remote-desktop",
   "acp",
   "admin-users",
+  "admin-usage",
   "models",
   "admin-storage",
   "admin-plugins",
@@ -136,6 +141,7 @@ export const SIDEBAR_GROUPED_NAV_KEYS = [
   "remote-desktop",
   "acp",
   "admin-users",
+  "admin-usage",
   "models",
   "admin-storage",
   "admin-plugins",
@@ -176,14 +182,6 @@ export function buildNavSections(
       path: "/tasks",
       icon: <Timer size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.tasks",
-    });
-  }
-  if (navAllowed(user, "token-usage")) {
-    topItems.push({
-      key: "token-usage",
-      path: "/token-usage",
-      icon: <Activity size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.tokenUsage",
     });
   }
   const sections: NavSection[] = [{ items: topItems }];
@@ -290,6 +288,14 @@ export function buildNavSections(
       path: "/admin/users",
       icon: <UsersIcon size={iconSize} strokeWidth={iconStroke} />,
       labelKey: "nav.adminUsers",
+    });
+  }
+  if (navAllowed(user, "admin-usage")) {
+    adminItems.push({
+      key: "admin-usage",
+      path: "/admin/usage",
+      icon: <Activity size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.adminUsage",
     });
   }
   if (navAllowed(user, "models")) {

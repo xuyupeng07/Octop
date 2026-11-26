@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -14,6 +15,7 @@ from octop.infra.db.repos._base import (
     DbRow,
     insert_returning_id,
     now_ts,
+    sql_in_placeholders,
     sql_unix_day_bucket,
 )
 
@@ -61,6 +63,21 @@ class UsageRow:
             model_calls=r["model_calls"],
             source=r["source"],
         )
+
+
+@dataclass(frozen=True)
+class ThreadUsageTotals:
+    """Per-thread roll-up of the usage ledger (admin conversation analytics)."""
+
+    input_tokens: int = 0
+    uncached_input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    total_tokens: int = 0
+    model_calls: int = 0
+    turns: int = 0
 
 
 def _zoneinfo(timezone: str) -> ZoneInfo:
@@ -536,3 +553,66 @@ class UsageRepo:
                 (user_id,),
             ).fetchone()
         return int(row["total"] if row is not None else 0)
+
+    def totals_for_threads(
+        self,
+        thread_ids: Sequence[str],
+    ) -> dict[str, ThreadUsageTotals]:
+        """Batch token roll-up for the admin conversation list."""
+        ids = [thread_id for thread_id in thread_ids if thread_id]
+        if not ids:
+            return {}
+        placeholders = sql_in_placeholders(len(ids))
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    thread_id,
+                    COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                    COALESCE(SUM(uncached_input_tokens), 0) AS uncached_input_tokens,
+                    COALESCE(SUM(cache_read_tokens), 0) AS cache_read_tokens,
+                    COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
+                    COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                    COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,
+                    COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                    COALESCE(SUM(model_calls), 0) AS model_calls,
+                    COUNT(*) AS turns
+                FROM usage_log
+                WHERE thread_id IN ({placeholders})
+                GROUP BY thread_id
+                """,  # noqa: S608 - placeholders only
+                tuple(ids),
+            ).fetchall()
+        return {
+            str(row["thread_id"]): ThreadUsageTotals(
+                input_tokens=int(row["input_tokens"]),
+                uncached_input_tokens=int(row["uncached_input_tokens"]),
+                cache_read_tokens=int(row["cache_read_tokens"]),
+                cache_write_tokens=int(row["cache_write_tokens"]),
+                output_tokens=int(row["output_tokens"]),
+                reasoning_tokens=int(row["reasoning_tokens"]),
+                total_tokens=int(row["total_tokens"]),
+                model_calls=int(row["model_calls"]),
+                turns=int(row["turns"]),
+            )
+            for row in rows
+        }
+
+    def rows_for_thread(self, thread_id: str) -> list[UsageRow]:
+        """Every ledger row for one thread, oldest first (per-turn analytics)."""
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    id, ts, agent_id, user_id, thread_id, model,
+                    input_tokens, uncached_input_tokens,
+                    cache_read_tokens, cache_write_tokens,
+                    output_tokens, reasoning_tokens, total_tokens,
+                    model_calls, source
+                FROM usage_log
+                WHERE thread_id = ?
+                ORDER BY ts ASC, id ASC
+                """,
+                (thread_id,),
+            ).fetchall()
+        return [UsageRow.from_row(row) for row in rows]

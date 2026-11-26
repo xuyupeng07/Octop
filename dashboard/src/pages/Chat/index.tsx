@@ -93,7 +93,9 @@ import {
   dockTabIdForToolCall,
 } from "./ChatToolDockContext";
 import ChatSidebarPanel from "./components/ChatSidebarPanel";
+import ChatHistoryRailToggle from "./components/ChatHistoryRailToggle";
 import ChatTitleBar, { ChatSidePanelToggle } from "./components/ChatTitleBar";
+import { EXPAND_CHAT_RAIL_EVENT } from "./chatRailEvents";
 import SessionShareMark from "./components/SessionShareMark";
 import TeamChatBadge from "./components/TeamChatBadge";
 import RemoteExpertHint from "./components/RemoteExpertHint";
@@ -111,7 +113,6 @@ import { useHistoryMigration } from "./hooks/useHistoryMigration";
 import HistoryMigrationBanner from "./components/HistoryMigrationBanner";
 import { apiErrorMessage } from "../../utils/apiError";
 import PwaInstallPrompt from "../../components/PwaInstallPrompt";
-import { promptNeedsUserInput } from "../../utils/quickInputPrefill";
 import { OPEN_NAV_RECORDS_EVENT } from "../../layouts/chatHistoryRail";
 import {
   usePluginToolUis,
@@ -1030,19 +1031,14 @@ function ChatPageInner() {
     });
   }, [navigateToAgent, handleConversationModeChange]);
 
-  const handlePromptClick = useCallback(
-    (text: string, options?: { prefill?: boolean }) => {
-      const trimmed = text.trim();
-      if (!trimmed) return;
-      if (options?.prefill || promptNeedsUserInput(text)) {
-        prefillInputRef.current = trimmed;
-        chatInputRef.current?.setPrefillText(trimmed);
-        return;
-      }
-      wrappedHandleSend(trimmed);
-    },
-    [wrappedHandleSend],
-  );
+  // Quick cards only stage their prompt in the composer: the user reviews (and
+  // usually edits) it before sending, so a click never starts a turn by itself.
+  const handlePromptClick = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    prefillInputRef.current = trimmed;
+    chatInputRef.current?.setPrefillText(trimmed);
+  }, []);
 
   const handleAcpPermissionSelect = useCallback(
     (permissionMessage: string) => {
@@ -1400,6 +1396,23 @@ function ChatPageInner() {
     return name;
   }, [activeSession, t]);
 
+  /**
+   * History rail toggle: lives in the chat title row. Opening while the nav is
+   * collapsed also re-opens the nav (MainLayout listens for the event).
+   */
+  const toggleHistoryRail = useCallback(() => {
+    if (sidebarOpen) {
+      setSidebarOpen(false);
+      return;
+    }
+    window.dispatchEvent(new Event(EXPAND_CHAT_RAIL_EVENT));
+    setSidebarOpen(true);
+  }, [setSidebarOpen, sidebarOpen]);
+
+  const historyRailToggle = isMinimalLayout ? null : (
+    <ChatHistoryRailToggle open={sidebarOpen} onToggle={toggleHistoryRail} />
+  );
+
   const chatSidebarPanel = (
     <ChatSidebarPanel
       isMobile={isMobile}
@@ -1586,12 +1599,14 @@ function ChatPageInner() {
                   forkDisabledHint={sessionForkDisabledHint}
                   isTeam={isTeamChat}
                   agent={activeAgent}
+                  leadingSlot={historyRailToggle}
                   sideSlot={sidePanelToggle}
                 />
               ) : (
                 /* Empty chat: same row, same bounds — the composer must not
                    jump up before the first message exists. */
                 <div className={styles.chatTitleBarEmpty}>
+                  {historyRailToggle}
                   {sidePanelToggle}
                 </div>
               ))}

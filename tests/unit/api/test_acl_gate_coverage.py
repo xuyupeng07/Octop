@@ -12,6 +12,7 @@ API_ROOT = pathlib.Path("src/octop/api")
 GATED_FILES = [
     "routers/users.py",
     "routers/admin.py",
+    "routers/admin_conversations.py",
     "routers/app_config.py",
     "routers/backup.py",
     "routers/security.py",

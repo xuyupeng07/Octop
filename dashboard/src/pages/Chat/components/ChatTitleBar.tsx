@@ -33,6 +33,8 @@ interface ChatTitleBarProps {
   onDelete: (id: string) => void | Promise<boolean | null | void>;
   /** Always-visible new-session entry at the start of the title row. */
   onNewChat?: () => void;
+  /** Leading control before the new-session entry, e.g. the history toggle. */
+  leadingSlot?: ReactNode;
   forkDisabled?: boolean;
   forkDisabledHint?: string;
   isTeam?: boolean;
@@ -95,6 +97,7 @@ export default function ChatTitleBar({
   onFork,
   onDelete,
   onNewChat,
+  leadingSlot = null,
   forkDisabled,
   forkDisabledHint,
   isTeam = false,
@@ -188,6 +191,7 @@ export default function ChatTitleBar({
 
   return (
     <div className={styles.chatTitleBar}>
+      {leadingSlot}
       {onNewChat ? (
         <>
           <Tooltip

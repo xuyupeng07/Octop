@@ -310,6 +310,13 @@ if [ "$1" = "init" ]; then
         printf "  admin user 'octop' already exists, skipping.\n"
     fi
 fi
+if [ "$1" = "user" ] && [ "$2" = "passwd" ]; then
+    if [ "${OCTOP_STUB_PASSWD_CHANGED:-0}" = "1" ]; then
+        echo "ok"
+    else
+        echo "unchanged"
+    fi
+fi
 exit 0
 """
 
@@ -410,6 +417,73 @@ def test_entrypoint_adopts_existing_admin_without_rewriting_credentials(tmp_path
     second, calls = _run_entrypoint(tmp_path)
     assert second.returncode == 0, second.stderr
     assert not any(call.startswith("init") for call in calls), calls
+
+
+@bash_only
+def test_entrypoint_reapplies_env_password_on_restart(tmp_path: Path) -> None:
+    """Deploy-time env wins: a restart syncs the admin password to the env value."""
+    first, _ = _run_entrypoint(tmp_path)
+    assert first.returncode == 0, first.stderr
+    credential = tmp_path / "data" / ".octop" / "credential.txt"
+    assert "Password: Str0ngPass1" in credential.read_text(encoding="utf-8")
+
+    second, calls = _run_entrypoint(
+        tmp_path,
+        extra_env={
+            "OCTOP_DEFAULT_PASSWORD": "RotatedPass9",
+            "OCTOP_STUB_PASSWD_CHANGED": "1",
+        },
+    )
+    assert second.returncode == 0, second.stderr
+    assert "user passwd admin --password RotatedPass9 --if-changed" in calls
+    assert "Password: RotatedPass9" in credential.read_text(encoding="utf-8")
+    assert "已按 OCTOP_DEFAULT_PASSWORD 同步管理员密码" in second.stdout
+
+
+@bash_only
+def test_entrypoint_keeps_console_password_when_sync_disabled(tmp_path: Path) -> None:
+    first, _ = _run_entrypoint(tmp_path)
+    assert first.returncode == 0, first.stderr
+    credential = tmp_path / "data" / ".octop" / "credential.txt"
+    before = credential.read_text(encoding="utf-8")
+
+    second, calls = _run_entrypoint(
+        tmp_path,
+        extra_env={
+            "OCTOP_DEFAULT_PASSWORD": "RotatedPass9",
+            "OCTOP_KEEP_ADMIN_PASSWORD": "1",
+            "OCTOP_STUB_PASSWD_CHANGED": "1",
+        },
+    )
+    assert second.returncode == 0, second.stderr
+    assert not any(call.startswith("user passwd") for call in calls), calls
+    assert credential.read_text(encoding="utf-8") == before
+    assert "OCTOP_KEEP_ADMIN_PASSWORD 已开启" in second.stdout
+
+
+@bash_only
+def test_entrypoint_ignores_invalid_env_password_after_bootstrap(tmp_path: Path) -> None:
+    first, _ = _run_entrypoint(tmp_path)
+    assert first.returncode == 0, first.stderr
+
+    second, calls = _run_entrypoint(tmp_path, extra_env={"OCTOP_DEFAULT_PASSWORD": "short"})
+    assert second.returncode == 0, second.stderr
+    assert not any(call.startswith("user passwd") for call in calls), calls
+
+
+@bash_only
+def test_entrypoint_unchanged_password_keeps_credential_card(tmp_path: Path) -> None:
+    """A restart whose password already matches must not rewrite credential.txt."""
+    first, _ = _run_entrypoint(tmp_path)
+    assert first.returncode == 0, first.stderr
+    credential = tmp_path / "data" / ".octop" / "credential.txt"
+    credential.write_text("ORIGINAL\n", encoding="utf-8")
+
+    second, calls = _run_entrypoint(tmp_path)
+    assert second.returncode == 0, second.stderr
+    assert any(call.startswith("user passwd") for call in calls), calls
+    assert credential.read_text(encoding="utf-8") == "ORIGINAL\n"
+    assert "已与 OCTOP_DEFAULT_PASSWORD 一致" in second.stdout
 
 
 @bash_only

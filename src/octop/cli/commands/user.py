@@ -94,15 +94,22 @@ def set_email(username: str, email: str | None, clear: bool) -> None:
 @user.command("passwd")
 @click.argument("username")
 @click.option("--password", prompt=True, hide_input=True)
-def passwd(username: str, password: str) -> None:
+@click.option(
+    "--if-changed",
+    "only_if_changed",
+    is_flag=True,
+    default=False,
+    help="Leave the password untouched when it already matches; prints 'unchanged'.",
+)
+def passwd(username: str, password: str, only_if_changed: bool) -> None:
     """Reset a user's password."""
     from octop.cli.support.offline_ops import set_user_password_offline
 
     try:
-        set_user_password_offline(username, password)
+        changed = set_user_password_offline(username, password, only_if_changed=only_if_changed)
     except OctopError as exc:
         fail_octop(exc)
-    click.echo("ok")
+    click.echo("ok" if changed else "unchanged")
 
 
 @user.command("reset-mfa")

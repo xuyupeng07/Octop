@@ -17,7 +17,7 @@ export interface WelcomeQuickCard {
 }
 
 interface WelcomeScreenProps {
-  onPromptClick: (text: string, options?: { prefill?: boolean }) => void;
+  onPromptClick: (text: string) => void;
   agentName?: string | null;
   welcomeSuffix?: string | null;
   quickCards: WelcomeQuickCard[];

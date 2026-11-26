@@ -88,7 +88,31 @@ async def bootstrap_default_agent(
     )
     row = await registry.create(spec, defer_bootstrap=True)
     await _install_supplements(registry, row)
+    await _bind_template_avatar(registry, row)
     return row
+
+
+async def _bind_template_avatar(registry: Any, row: Any) -> None:
+    """Use the expert package's ``avatar.png`` as the new agent's portrait."""
+    agent_id = getattr(row, "agent_id", None)
+    getter = getattr(registry, "workspace_for_agent", None)
+    if agent_id is None or getter is None:
+        return
+    try:
+        workspace = getter(agent_id)
+    except Exception:
+        logger.warning("skip template avatar: workspace unavailable for %s", agent_id)
+        return
+    if workspace is None:
+        return
+    from octop.infra.agents.experts.avatar import (  # noqa: PLC0415
+        bind_workspace_avatar_icon_url,
+    )
+
+    try:
+        await bind_workspace_avatar_icon_url(registry, agent_id, workspace)
+    except Exception:
+        logger.warning("skip template avatar for %s", agent_id)
 
 
 async def _install_supplements(registry: Any, row: Any) -> None:

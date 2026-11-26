@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Compass,
+  Activity,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -50,7 +51,7 @@ import type { OctopUser } from "../api/modules/auth";
 import { useLayoutMode } from "../context/LayoutModeContext";
 import type { LayoutMode } from "../layouts/layoutModeStorage";
 import { UPDATE_UI_ENABLED } from "../config/features";
-import { userCan } from "../utils/permissions";
+import { userCan, navAllowed } from "../utils/permissions";
 import feishuIcon from "../assets/channels/feishu.svg";
 import dingtalkIcon from "../assets/channels/dingtalk.svg";
 import wecomIcon from "../assets/channels/wecom.svg";
@@ -371,6 +372,21 @@ export default function AvatarDropdown({
           <span>{t("nav.customize")}</span>
         </button>
       ) : null}
+
+      {navAllowed(user, "token-usage") && (
+        <button
+          type="button"
+          className={styles.menuItem}
+          onClick={() => {
+            setMenuOpen(false);
+            onBeforeOpenSettings?.();
+            navigate("/token-usage");
+          }}
+        >
+          <Activity size={16} strokeWidth={1.8} />
+          <span>{t("nav.tokenUsage")}</span>
+        </button>
+      )}
 
       <button type="button" className={styles.menuItem} onClick={openSettings}>
         <Settings size={16} strokeWidth={1.8} />

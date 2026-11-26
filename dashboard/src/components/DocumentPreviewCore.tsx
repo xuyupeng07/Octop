@@ -9,13 +9,32 @@
  * widths in one layout tree — avoids the classic antd scroll/ellipsis drift.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { Button, Image, Tabs } from "antd";
 import { ArrowDownToLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import { isNotFoundApiError } from "../utils/apiError";
 import type { DocKind } from "../utils/docKind";
+import { useWheelZoom, type WheelZoomPoint } from "../hooks/useWheelZoom";
+import DocumentZoomControl from "./DocumentZoomControl";
+import {
+  captureZoomAnchor,
+  centerZoomAnchor,
+  clampDocZoom,
+  DOC_ZOOM_MAX,
+  DOC_ZOOM_MIN,
+  restoreZoomAnchor,
+  type ZoomAnchor,
+} from "./documentZoom";
 import styles from "./DocumentPreviewCore.module.less";
 import DocumentPreviewLoading from "./DocumentPreviewLoading";
 import PdfDocumentPreview, { PdfViewerSkeleton } from "./PdfDocumentPreview";
@@ -69,6 +88,14 @@ interface ExcelTableModel {
   /** Body rows only; each ``cells`` array is padded to ``columns.length``. */
   rows: { key: string; rowIndex: number; cells: string[] }[];
   scrollX: number;
+}
+
+/** Zoom anchor waiting for the next layout commit (or PPTX re-render). */
+interface PendingDocZoom {
+  host: HTMLElement;
+  anchor: ZoomAnchor;
+  /** PPTX scales inside the viewer; restore only after ``setZoom`` resolves. */
+  defer: boolean;
 }
 
 const EXCEL_MAX_COLS = 40;
@@ -374,9 +401,18 @@ export default function DocumentPreviewCore({
   const [excelTab, setExcelTab] = useState("0");
   const [excelTruncated, setExcelTruncated] = useState(false);
   const [excelMedia, setExcelMedia] = useState<ExcelMediaItem[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const [pptxReady, setPptxReady] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const xlsxHostRef = useRef<HTMLDivElement | null>(null);
   const objectUrlRef = useRef<string | undefined>(undefined);
-  const pptxViewerRef = useRef<{ destroy: () => void } | null>(null);
+  const pptxViewerRef = useRef<{
+    destroy: () => void;
+    setZoom: (percent: number) => Promise<void>;
+  } | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const pendingZoomRef = useRef<PendingDocZoom | null>(null);
 
   const handleDownload = useCallback(() => {
     void onDownload?.();
@@ -399,6 +435,118 @@ export default function DocumentPreviewCore({
     );
   }, [activeSheet, t]);
 
+  /** Scroll container that carries the zoom for the current document kind. */
+  const zoomHost = useCallback(
+    () => (kind === "excel" ? xlsxHostRef.current : containerRef.current),
+    [kind],
+  );
+
+  const applyZoom = useCallback(
+    (next: number, host: HTMLElement | null, anchor: ZoomAnchor | null) => {
+      const clamped = clampDocZoom(next);
+      if (Math.abs(clamped - zoomRef.current) < 0.0005) return;
+      zoomRef.current = clamped;
+      // Keep the cursor-centred point stable after layout applies the zoom.
+      pendingZoomRef.current =
+        host && anchor ? { host, anchor, defer: kind === "pptx" } : null;
+      setZoom(clamped);
+    },
+    [kind],
+  );
+
+  const handleControlZoom = useCallback(
+    (next: number) => {
+      const host = zoomHost();
+      applyZoom(
+        next,
+        host,
+        host ? centerZoomAnchor(host, zoomRef.current) : null,
+      );
+    },
+    [applyZoom, zoomHost],
+  );
+
+  const handleWheelZoom = useCallback(
+    (next: number, point: WheelZoomPoint) => {
+      const host = zoomHost();
+      applyZoom(
+        next,
+        host,
+        host
+          ? captureZoomAnchor(
+              host,
+              zoomRef.current,
+              point.clientX,
+              point.clientY,
+            )
+          : null,
+      );
+    },
+    [applyZoom, zoomHost],
+  );
+
+  const handleResetZoom = useCallback(() => {
+    const host = zoomHost();
+    applyZoom(1, host, host ? centerZoomAnchor(host, zoomRef.current) : null);
+  }, [applyZoom, zoomHost]);
+
+  useWheelZoom({
+    targetRef: containerRef,
+    enabled: !loading && (kind === "word" || kind === "pptx"),
+    zoom,
+    minZoom: DOC_ZOOM_MIN,
+    maxZoom: DOC_ZOOM_MAX,
+    onZoom: handleWheelZoom,
+  });
+  useWheelZoom({
+    targetRef: xlsxHostRef,
+    enabled: !loading && kind === "excel" && excelSheets.length > 0,
+    zoom,
+    minZoom: DOC_ZOOM_MIN,
+    maxZoom: DOC_ZOOM_MAX,
+    onZoom: handleWheelZoom,
+  });
+
+  useLayoutEffect(() => {
+    const pending = pendingZoomRef.current;
+    if (!pending || pending.defer) return;
+    pendingZoomRef.current = null;
+    restoreZoomAnchor(pending.host, pending.anchor, zoom);
+  }, [zoom]);
+
+  // PPTX scales slides inside its own renderer, so its DOM updates asynchronously.
+  useEffect(() => {
+    const viewer = pptxViewerRef.current;
+    if (!viewer || !pptxReady) return;
+    const pending = pendingZoomRef.current;
+    if (pending && !pending.defer) return;
+    if (pending) pendingZoomRef.current = null;
+    let cancelled = false;
+    void viewer
+      .setZoom(Math.round(zoom * 100))
+      .then(() => {
+        if (cancelled || !pending) return;
+        restoreZoomAnchor(pending.host, pending.anchor, zoom);
+      })
+      // A failed re-render must not surface as an unhandled rejection; the
+      // viewer keeps its previous scale and the next zoom retries.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [zoom, pptxReady]);
+
+  const zoomDock =
+    loading || empty || error ? null : (
+      <div className={styles.zoomDock}>
+        <DocumentZoomControl
+          zoom={zoom}
+          onZoomChange={handleControlZoom}
+          onReset={handleResetZoom}
+        />
+      </div>
+    );
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -411,6 +559,10 @@ export default function DocumentPreviewCore({
     setExcelTab("0");
     setExcelTruncated(false);
     setExcelMedia([]);
+    setZoom(1);
+    zoomRef.current = 1;
+    pendingZoomRef.current = null;
+    setPptxReady(false);
     pptxViewerRef.current?.destroy();
     pptxViewerRef.current = null;
     if (containerRef.current) containerRef.current.innerHTML = "";
@@ -518,7 +670,10 @@ export default function DocumentPreviewCore({
               },
             });
             if (cancelled) viewer.destroy();
-            else pptxViewerRef.current = viewer;
+            else {
+              pptxViewerRef.current = viewer;
+              setPptxReady(true);
+            }
           }
         }
         if (!cancelled) setLoading(false);
@@ -662,58 +817,60 @@ export default function DocumentPreviewCore({
             </div>
           ) : null}
           {activeTable ? (
-            <div className={styles.xlsxTableHost}>
-              <table
-                className={styles.xlsxTable}
-                style={{ minWidth: activeTable.scrollX }}
-              >
-                <colgroup>
-                  {activeTable.columns.map((col) => (
-                    <col
-                      key={col.key}
-                      style={
-                        col.flexible
-                          ? { minWidth: col.width }
-                          : { width: col.width }
-                      }
-                    />
-                  ))}
-                </colgroup>
-                <thead>
-                  <tr>
+            <div className={styles.xlsxTableHost} ref={xlsxHostRef}>
+              <div className={styles.xlsxZoomStage} style={{ zoom }}>
+                <table
+                  className={styles.xlsxTable}
+                  style={{ minWidth: activeTable.scrollX }}
+                >
+                  <colgroup>
                     {activeTable.columns.map((col) => (
-                      <th key={col.key} title={col.title}>
-                        {col.title}
-                      </th>
+                      <col
+                        key={col.key}
+                        style={
+                          col.flexible
+                            ? { minWidth: col.width }
+                            : { width: col.width }
+                        }
+                      />
                     ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeTable.rows.map((row) => (
-                    <tr key={row.key}>
-                      {activeTable.columns.map((col, colIndex) => {
-                        const text = row.cells[colIndex] ?? "";
-                        return (
-                          <td
-                            key={col.key}
-                            className={
-                              col.isImageCol
-                                ? styles.xlsxImageTd
-                                : styles.xlsxTextTd
-                            }
-                            title={col.isImageCol ? undefined : text}
-                          >
-                            <ExcelCellContent
-                              text={text}
-                              isImageCol={col.isImageCol}
-                            />
-                          </td>
-                        );
-                      })}
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      {activeTable.columns.map((col) => (
+                        <th key={col.key} title={col.title}>
+                          {col.title}
+                        </th>
+                      ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {activeTable.rows.map((row) => (
+                      <tr key={row.key}>
+                        {activeTable.columns.map((col, colIndex) => {
+                          const text = row.cells[colIndex] ?? "";
+                          return (
+                            <td
+                              key={col.key}
+                              className={
+                                col.isImageCol
+                                  ? styles.xlsxImageTd
+                                  : styles.xlsxTextTd
+                              }
+                              title={col.isImageCol ? undefined : text}
+                            >
+                              <ExcelCellContent
+                                text={text}
+                                isImageCol={col.isImageCol}
+                              />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           ) : null}
           {excelMedia.length > 0 ? (
@@ -748,6 +905,7 @@ export default function DocumentPreviewCore({
             percent={loadPhase === "file" ? downloadPercent : null}
           />
         </div>
+        {zoomDock}
       </div>
     );
   }
@@ -757,6 +915,11 @@ export default function DocumentPreviewCore({
       <div
         className={kind === "word" ? styles.docxWrap : styles.pptxWrap}
         ref={containerRef}
+        style={
+          kind === "word"
+            ? ({ "--doc-zoom": zoom } as CSSProperties)
+            : undefined
+        }
       />
       <div
         className={cx(
@@ -770,6 +933,7 @@ export default function DocumentPreviewCore({
           percent={loadPhase === "file" ? downloadPercent : null}
         />
       </div>
+      {zoomDock}
     </div>
   );
 }

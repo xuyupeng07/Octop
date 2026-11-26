@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -9,8 +9,10 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+const navigateMock = vi.hoisted(() => vi.fn());
+
 vi.mock("react-router-dom", () => ({
-  useNavigate: () => vi.fn(),
+  useNavigate: () => navigateMock,
 }));
 
 vi.mock("../hooks/useUserRole", () => ({
@@ -76,6 +78,38 @@ async function openSettings() {
   await view.click(screen.getByRole("button", { name: "account.settings" }));
   return view;
 }
+
+describe("AvatarDropdown token usage entry", () => {
+  beforeEach(() => {
+    navigateMock.mockClear();
+  });
+
+  it("opens token usage from the account menu", async () => {
+    const view = userEvent.setup();
+    render(
+      <AvatarDropdown
+        user={{ ...user, permissions: ["token_usage"] }}
+        placement="sidebar"
+      />,
+    );
+
+    await view.click(screen.getByRole("button", { name: /Ada/ }));
+    await view.click(screen.getByRole("button", { name: "nav.tokenUsage" }));
+
+    expect(navigateMock).toHaveBeenCalledWith("/token-usage");
+  });
+
+  it("hides the entry without the token usage permission", async () => {
+    const view = userEvent.setup();
+    render(<AvatarDropdown user={user} placement="sidebar" />);
+
+    await view.click(screen.getByRole("button", { name: /Ada/ }));
+
+    expect(
+      screen.queryByRole("button", { name: "nav.tokenUsage" }),
+    ).not.toBeInTheDocument();
+  });
+});
 
 describe("AvatarDropdown personal settings", () => {
   it("puts save and cancel in the drawer footer", async () => {

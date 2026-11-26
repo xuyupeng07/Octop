@@ -1,0 +1,37 @@
+.zoomControl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  user-select: none;
+}
+
+.zoomValue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 24px;
+  padding: 0 2px;
+  color: var(--fn-text-secondary, rgba(0, 0, 0, 0.65));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.zoomDivider {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--fn-border-secondary, #f0f0f0);
+}
+
+.zoomResetButton {
+  padding-inline: 6px;
+}
+
+.zoomResetLabel {
+  margin-left: 2px;
+  font-size: 12px;
+}

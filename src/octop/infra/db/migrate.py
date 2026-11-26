@@ -1695,6 +1695,18 @@ def _ensure_thread_contributed_schema(db: DatabasePool) -> None:
     _ensure_column(db, "threads", "contributed", "INTEGER NOT NULL DEFAULT 0")
 
 
+def _ensure_admin_conversation_indexes(db: DatabasePool) -> None:
+    """``threads`` activity indexes (v27), also applied to version-clamped DBs."""
+    if not _table_exists(db, "threads"):
+        return
+    with db.transaction() as conn:
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_threads_last_active ON threads(last_active)")
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_threads_user_last_active "
+            "ON threads(user_id, last_active)"
+        )
+
+
 _LOGIN_AUDIT_ACTIONS_SQL = (
     "'auth.login', 'auth.ldap_login', 'auth.oidc_login', 'auth.passkey_login'"
 )
@@ -2493,6 +2505,16 @@ def run_migrations(db: DatabasePool) -> None:
                 else:
                     conn.execute("UPDATE _schema_version SET version = ?", (version,))
             continue
+        # v27 only adds indexes; legacy/minimal databases may lack ``threads``,
+        # so the idempotent helper is the canonical path for both dialects.
+        if version == 27:
+            _ensure_admin_conversation_indexes(db)
+            with db.connect() as conn:
+                if db.dialect == "postgresql":
+                    conn.execute("UPDATE _schema_version SET version = %s", (version,))
+                else:
+                    conn.execute("UPDATE _schema_version SET version = ?", (version,))
+            continue
         if db.dialect == "postgresql":
             sql = path.read_text(encoding="utf-8")
             with db.connect() as conn, conn.transaction():
@@ -2544,6 +2566,7 @@ def run_migrations(db: DatabasePool) -> None:
     _ensure_instance_lease_schema(db)
     _ensure_control_blobs_schema(db)
     _ensure_thread_contributed_schema(db)
+    _ensure_admin_conversation_indexes(db)
     _grant_default_nav_permissions(db)
     _grant_personalization_tab_permissions(db)
     _grant_bridge_permission(db)

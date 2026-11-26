@@ -19,7 +19,7 @@ from octop.infra.cron.task_type import normalize_cron_task_type, require_cron_pr
 from octop.infra.cron.trigger import build_trigger
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.threads import ThreadRegistry
-from octop.infra.users.password import hash_password
+from octop.infra.users.password import hash_password, verify_password
 from octop.infra.utils.ulid import new_cron_id, new_ulid
 
 logger = logging.getLogger(__name__)
@@ -144,10 +144,32 @@ def set_user_email_offline(
         return _user_row_to_dict(row)
 
 
-def set_user_password_offline(username: str, password: str, *, home: Path | None = None) -> None:
+def set_user_password_offline(
+    username: str,
+    password: str,
+    *,
+    home: Path | None = None,
+    only_if_changed: bool = False,
+) -> bool:
+    """Set a user's password offline; return whether the stored hash changed.
+
+    ``only_if_changed`` makes the call idempotent for deployment wiring: when the
+    user's current hash already verifies the password, nothing is written, so the
+    password version (and every live access token) stays untouched.
+    """
     with open_cli_services(home) as svc:
         uid = _require_username(svc, username)
+        if only_if_changed:
+            row = svc.user_repo.get(uid)
+            if (
+                row is not None
+                and row.password_hash
+                and verify_password(password, row.password_hash)
+            ):
+                return False
         svc.user_repo.set_password_hash(uid, hash_password(password))
+        svc.user_repo.clear_login_lockout(uid)
+        return True
 
 
 def reset_user_mfa_offline(username: str, *, home: Path | None = None) -> None:

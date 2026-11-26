@@ -64,6 +64,8 @@
  */
 .docxWrap :global(.docx-doc-wrapper) {
   align-items: flex-start;
+  /* Zoom the whole rendered document in one layout tree (pages + gaps). */
+  zoom: var(--doc-zoom, 1);
 }
 
 .docxWrap :global(.docx-doc-wrapper > section.docx-doc) {
@@ -133,6 +135,45 @@
   border: 1px solid var(--fn-border-secondary, #f0f0f0);
   border-radius: 6px;
   background: var(--fn-bg-container, #fff);
+}
+
+/* CSS zoom (set inline from the zoom control) keeps the table's sticky header
+   and column widths in a single layout tree — no transform/clip gymnastics. */
+.xlsxZoomStage {
+  display: block;
+}
+
+.zoomDock {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  padding: 2px 4px;
+  border: 1px solid var(--fn-border-secondary, #f0f0f0);
+  border-radius: 10px;
+  background: var(--fn-bg-container, #fff);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  animation: zoomDockIn 0.16s ease-out;
+}
+
+@keyframes zoomDockIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zoomDock {
+    animation: none;
+  }
 }
 
 .xlsxTable {

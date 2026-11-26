@@ -34,12 +34,7 @@ describe("sidebarNavLayout", () => {
     const sections = catalog();
     expect(sectionsFromLayout(sections, null)).toBe(sections);
     const editor = editorFromCatalog(sections, null);
-    expect(editor.ungrouped).toEqual([
-      "chat",
-      "experts",
-      "tasks",
-      "token-usage",
-    ]);
+    expect(editor.ungrouped).toEqual(["chat", "experts", "tasks"]);
     expect(editor.groups.map((group) => group.id)).toEqual([
       "settings",
       "control",
@@ -59,7 +54,7 @@ describe("sidebarNavLayout", () => {
       items: [
         { key: "chat" },
         { key: "personalization", group: "settings" },
-        { key: "token-usage", hidden: true },
+        { key: "tasks", hidden: true },
         { key: "workbench", group: "control" },
       ],
     });

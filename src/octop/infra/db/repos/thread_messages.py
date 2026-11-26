@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from octop.infra.db.pool import DatabasePool
-from octop.infra.db.repos._base import DbRow, now_ts
+from octop.infra.db.repos._base import DbRow, now_ts, sql_in_placeholders
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,26 @@ class ThreadMessageRow:
 class ThreadProjectionCandidate:
     thread_id: str
     status: str
+
+
+@dataclass(frozen=True)
+class ThreadMessageStats:
+    """Aggregate used by the admin conversation list (no message bodies)."""
+
+    message_count: int = 0
+    user_message_count: int = 0
+    assistant_message_count: int = 0
+    last_seq: int = 0
+    last_role: str = ""
+    last_message_json: str = ""
+
+
+@dataclass(frozen=True)
+class ThreadTurnBoundary:
+    """First message of one user turn, for admin per-turn analytics."""
+
+    seq: int
+    created_at: int
 
 
 @dataclass(frozen=True)
@@ -196,6 +216,130 @@ class ThreadMessageRepo:
         page = [ThreadMessageRow.from_row(row) for row in rows[:limit]]
         page.reverse()
         return page, has_more
+
+    def page_before(
+        self,
+        thread_id: str,
+        *,
+        before_seq: int | None,
+        limit: int,
+    ) -> tuple[list[ThreadMessageRow], bool]:
+        """Stable cursor page for the admin transcript (older messages first).
+
+        Returns the newest ``limit`` messages strictly older than ``before_seq``
+        in chronological order, plus whether still older rows remain.
+        """
+        where = "thread_id = ?"
+        params: list[object] = [thread_id]
+        if before_seq is not None:
+            where += " AND seq < ?"
+            params.append(int(before_seq))
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                f"SELECT seq, message_id, role, message_json, created_at "  # noqa: S608 - fixed column list
+                f"FROM thread_messages WHERE {where} "
+                "ORDER BY seq DESC LIMIT ?",
+                [*params, limit + 1],
+            ).fetchall()
+        has_more = len(rows) > limit
+        page = [ThreadMessageRow.from_row(row) for row in rows[:limit]]
+        page.reverse()
+        return page, has_more
+
+    def all_rows(self, thread_id: str) -> list[ThreadMessageRow]:
+        """Every projected message for one thread, oldest first (Excel export)."""
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT seq, message_id, role, message_json, created_at "
+                "FROM thread_messages WHERE thread_id = ? ORDER BY seq ASC",
+                (thread_id,),
+            ).fetchall()
+        return [ThreadMessageRow.from_row(row) for row in rows]
+
+    def stats_for_threads(
+        self,
+        thread_ids: Sequence[str],
+    ) -> dict[str, ThreadMessageStats]:
+        """Batch message counts and last-message preview data for the list view."""
+        ids = [thread_id for thread_id in thread_ids if thread_id]
+        if not ids:
+            return {}
+        placeholders = sql_in_placeholders(len(ids))
+        with self._db.connect() as conn:
+            aggregates = conn.execute(
+                f"""
+                SELECT
+                    thread_id,
+                    COUNT(*) AS message_count,
+                    SUM(CASE WHEN role IN ('human', 'user') THEN 1 ELSE 0 END)
+                        AS user_message_count,
+                    SUM(CASE WHEN role IN ('ai', 'assistant') THEN 1 ELSE 0 END)
+                        AS assistant_message_count,
+                    COALESCE(MAX(seq), 0) AS last_seq
+                FROM thread_messages
+                WHERE thread_id IN ({placeholders})
+                GROUP BY thread_id
+                """,  # noqa: S608 - placeholders only
+                tuple(ids),
+            ).fetchall()
+            latest = conn.execute(
+                f"""
+                SELECT m.thread_id, m.role, m.message_json
+                FROM thread_messages m
+                JOIN (
+                    SELECT thread_id, MAX(seq) AS max_seq
+                    FROM thread_messages
+                    WHERE thread_id IN ({placeholders})
+                    GROUP BY thread_id
+                ) newest
+                ON newest.thread_id = m.thread_id AND newest.max_seq = m.seq
+                """,  # noqa: S608 - placeholders only
+                tuple(ids),
+            ).fetchall()
+        by_id = {str(row["thread_id"]): row for row in aggregates}
+        last_by_id = {str(row["thread_id"]): row for row in latest}
+        out: dict[str, ThreadMessageStats] = {}
+        for thread_id in ids:
+            agg = by_id.get(thread_id)
+            if agg is None:
+                continue
+            last = last_by_id.get(thread_id)
+            out[thread_id] = ThreadMessageStats(
+                message_count=int(agg["message_count"]),
+                user_message_count=int(agg["user_message_count"]),
+                assistant_message_count=int(agg["assistant_message_count"]),
+                last_seq=int(agg["last_seq"]),
+                last_role=str(last["role"]) if last is not None else "",
+                last_message_json=str(last["message_json"]) if last is not None else "",
+            )
+        return out
+
+    def statuses_for_threads(self, thread_ids: Sequence[str]) -> dict[str, str]:
+        """Projection status per thread; missing rows mean legacy ``pending``."""
+        ids = [thread_id for thread_id in thread_ids if thread_id]
+        if not ids:
+            return {}
+        placeholders = sql_in_placeholders(len(ids))
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                f"SELECT thread_id, status FROM thread_history_projection "  # noqa: S608 - placeholders only
+                f"WHERE thread_id IN ({placeholders})",
+                tuple(ids),
+            ).fetchall()
+        return {str(row["thread_id"]): str(row["status"]) for row in rows}
+
+    def user_turns(self, thread_id: str) -> list[ThreadTurnBoundary]:
+        """User-message boundaries for per-turn admin analytics (no JSON reads)."""
+        with self._db.connect() as conn:
+            rows = conn.execute(
+                "SELECT seq, created_at FROM thread_messages "
+                "WHERE thread_id = ? AND role IN ('human', 'user') ORDER BY seq ASC",
+                (thread_id,),
+            ).fetchall()
+        return [
+            ThreadTurnBoundary(seq=int(row["seq"]), created_at=int(row["created_at"]))
+            for row in rows
+        ]
 
     def append_if_ready(
         self,

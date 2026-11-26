@@ -7,6 +7,11 @@
 #   OCTOP_DEFAULT_PASSWORD    — 首次管理员密码（须 ≥8 位且含字母和数字）。
 #                               合格则 octop init 建账号；未设置或未通过
 #                               策略则不建管理员，启动后走 Web 设置向导。
+#                               已初始化过的实例每次启动也会按它同步管理员
+#                               密码（部署时环境变量优先）。
+#   OCTOP_KEEP_ADMIN_PASSWORD — 设为 1 时保留现有管理员密码，不同步上述
+#                               环境变量（用于在控制台改过密码、不想被部署
+#                               覆盖的实例）。
 #   OCTOP_ADMIN_USERNAME      — 首次管理员用户名（默认: admin）
 #   OCTOP_ADMIN_DISPLAY_NAME  — 可选显示名
 #   OCTOP_PORT                — 服务端口（默认: 8088）
@@ -130,10 +135,12 @@ Password: ${password}
 
 Please change this password after first login!
   - Via Web: avatar menu → Change password
-  - Via CLI: docker exec -it <container> octop user passwd --username $ADMIN_USERNAME
+  - Via CLI: docker exec -it <container> octop user passwd $ADMIN_USERNAME
 
-This file is rewritten whenever the initial password is (re)generated here.
-If you changed the password inside the Web console, that password wins.
+This file is rewritten whenever OCTOP_DEFAULT_PASSWORD is (re)applied here.
+The container syncs the admin password to OCTOP_DEFAULT_PASSWORD on every start,
+so a password changed in the Web console is overwritten on the next restart.
+Set OCTOP_KEEP_ADMIN_PASSWORD=1 to keep the console password instead.
 EOF
     chmod 600 "$CREDENTIAL_FILE"
 }
@@ -153,6 +160,45 @@ octop_run_init() {
         --admin-password "$password" \
         ${ADMIN_DISPLAY_NAME:+--admin-display-name "$ADMIN_DISPLAY_NAME"} \
         >"$init_log" 2>&1
+}
+
+# Reset the admin password non-interactively; prints "ok" or "unchanged".
+octop_apply_admin_password() {
+    octop user passwd "$ADMIN_USERNAME" --password "$1" --if-changed
+}
+
+# Deploy-time env wins: after the first init, keep the admin password in sync
+# with OCTOP_DEFAULT_PASSWORD so a redeploy always lands on the documented
+# password. ``--if-changed`` keeps the password version (and live sessions)
+# untouched when the value already matches. Set OCTOP_KEEP_ADMIN_PASSWORD=1 to
+# keep a password changed inside the console instead.
+octop_sync_admin_password() {
+    local password="$1" sync_log code
+    if [ -n "${OCTOP_KEEP_ADMIN_PASSWORD:-}" ] && [ "${OCTOP_KEEP_ADMIN_PASSWORD}" != "0" ]; then
+        echo "[entrypoint] OCTOP_KEEP_ADMIN_PASSWORD 已开启，保留现有管理员密码。"
+        return 0
+    fi
+    if [ ! -f "$DB_FILE" ] && [ ! -f "$INIT_MARKER" ]; then
+        return 0
+    fi
+    sync_log="$(mktemp)"
+    set +e
+    octop_apply_admin_password "$password" >"$sync_log" 2>&1
+    code=$?
+    set -e
+    if [ "$code" -ne 0 ]; then
+        cat "$sync_log" >&2 || true
+        rm -f "$sync_log"
+        echo "[entrypoint] 同步管理员密码失败，继续使用原有密码。" >&2
+        return 0
+    fi
+    if grep -qx 'ok' "$sync_log"; then
+        octop_write_admin_credential "$password"
+        echo "[entrypoint] 已按 OCTOP_DEFAULT_PASSWORD 同步管理员密码。"
+    else
+        echo "[entrypoint] 管理员密码已与 OCTOP_DEFAULT_PASSWORD 一致。"
+    fi
+    rm -f "$sync_log"
 }
 
 # Docker 默认 /dev/shm 为 64MB。桌面已打进镜像时，太小的话用户一点启用，Xvnc 就会失败。
@@ -238,6 +284,11 @@ octop_entrypoint_main() {
             fi
             octop_start_setup_wizard
         fi
+    fi
+
+    # 已初始化的实例也以环境变量为准（首次初始化后仍可能改过密码）。
+    if [ -n "$default_password" ] && octop_validate_password "$default_password" 2>/dev/null; then
+        octop_sync_admin_password "$default_password"
     fi
 
     if [ $# -eq 0 ]; then

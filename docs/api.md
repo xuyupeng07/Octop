@@ -709,6 +709,11 @@ endpoint (public, mounted directly in `api/app.py`).
 | `GET`    | `/usage/summary` | user | token usage summary for the current user |
 | `GET`    | `/admin/usage` | admin | global token usage summary |
 | `GET`    | `/admin/overview` | admin | `{user_count, agent_count, ...}` |
+| `GET`    | `/admin/conversations` | admin | Conversation audit list; filters `window`, `user_id`, `agent_id`, `channel_type`, `keyword`; paginated |
+| `GET`    | `/admin/conversations/facets` | admin | Filter facets: `{channel_types, users, agents}` |
+| `GET`    | `/admin/conversations/{thread_id}` | admin | Transcript page + per-turn tokens/duration/tools/errors; `before_seq` cursor; writes an audit entry |
+| `GET`    | `/admin/conversations/export.xlsx` | admin | Filtered conversation list workbook (totals row) |
+| `GET`    | `/admin/conversations/{thread_id}/export.xlsx` | admin | One conversation: transcript, per-turn and summary sheets |
 | `GET`    | `/admin/audit-log` | admin | recent audit rows |
 | `GET`    | `/admin/metrics` | admin | `{messages_total, stream_errors_total, cron_runs_total, cron_errors_total, agent_active, ...}` |
 
