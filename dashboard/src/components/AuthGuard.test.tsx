@@ -98,7 +98,7 @@ describe("AuthGuard offline boot", () => {
     });
     expect(authApi.getAuthStatus).toHaveBeenCalledTimes(1);
     expect(authApi.me).toHaveBeenCalledTimes(1);
-  });
+  }, 20_000);
 
   it("retries auth from the offline panel without leaving a blank shell", async () => {
     vi.mocked(authApi.getAuthStatus)

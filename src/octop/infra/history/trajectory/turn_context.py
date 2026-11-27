@@ -8,14 +8,18 @@ from typing import Any
 
 from octop_harness.backends.workspace import DEFAULT_MEMORY_FILES
 
+from octop.infra.agents.settings.memory_switch import AGENT_MEMORY_ENABLED
+
 # Mirror harness ``SkillFilterMiddleware``: memory files are injected via
 # ``BackendWorkspace.memory_paths(DEFAULT_MEMORY_FILES)``.
 _MEMORY_SOURCE = "memory"
 
 
 def memory_file_order() -> list[str]:
-    """Workspace memory files harness injects into the system prompt."""
-    return list(DEFAULT_MEMORY_FILES)
+    """Workspace context files harness injects into the system prompt."""
+    if AGENT_MEMORY_ENABLED:
+        return list(DEFAULT_MEMORY_FILES)
+    return [name for name in DEFAULT_MEMORY_FILES if name not in {"USER.md", "MEMORY.md"}]
 
 
 def filter_turn_skill_names(

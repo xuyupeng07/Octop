@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { clearAuthToken, getAuthToken } from "../api/request";
+import { setCacheUserId } from "../api/queryCache";
 import { authApi, type OctopUser } from "../api/modules/auth";
 import { applyUserLocale } from "../utils/locale";
 import { isNetworkFetchError } from "../utils/networkError";
@@ -85,6 +86,8 @@ export default function AuthGuard({ children }: AuthGuardProps) {
         try {
           const me = await authApi.me();
           await applyUserLocale(me.locale);
+          // Bind the read cache to this account before any page fetches.
+          setCacheUserId(me.id);
           if (!cancelled) {
             setUser(me);
             setAuthed(true);

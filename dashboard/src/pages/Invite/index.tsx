@@ -7,6 +7,7 @@ import {
   KeyRound,
   Lock,
   Mail,
+  Phone,
   User,
   UserPlus,
 } from "lucide-react";
@@ -28,6 +29,7 @@ import {
 } from "../../utils/passwordPolicy";
 import { ensureLocaleBundle, refreshServerLabels } from "../../i18n";
 import { useTheme } from "../../context/ThemeContext";
+import { isValidPhone, normalizePhone } from "../../utils/phone";
 import styles from "./invite.module.less";
 
 const { Text, Title } = Typography;
@@ -54,6 +56,7 @@ export default function InvitePage() {
     username: string;
     password: string;
     confirm: string;
+    phone: string;
     display_name?: string;
     email?: string;
   }>();
@@ -111,6 +114,7 @@ export default function InvitePage() {
   const onCreate = async (values: {
     username: string;
     password: string;
+    phone: string;
     display_name?: string;
     email?: string;
   }) => {
@@ -120,6 +124,7 @@ export default function InvitePage() {
         code: code.trim(),
         username: values.username.trim(),
         password: values.password,
+        phone: normalizePhone(values.phone),
         display_name: values.display_name?.trim() || null,
         email: values.email?.trim() || null,
       });
@@ -233,6 +238,30 @@ export default function InvitePage() {
                   size="large"
                   prefix={<User size={16} />}
                   autoComplete="username"
+                />
+              </Form.Item>
+              <Form.Item
+                name="phone"
+                label={t("invite.phone")}
+                rules={[
+                  { required: true, message: t("invite.phoneRequired") },
+                  {
+                    validator(_, value: string) {
+                      if (!value || isValidPhone(value)) {
+                        return Promise.resolve();
+                      }
+                      return Promise.reject(
+                        new Error(t("invite.phoneInvalid")),
+                      );
+                    },
+                  },
+                ]}
+              >
+                <Input
+                  size="large"
+                  prefix={<Phone size={16} />}
+                  type="tel"
+                  autoComplete="tel"
                 />
               </Form.Item>
               <Form.Item

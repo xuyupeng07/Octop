@@ -1,5 +1,6 @@
-import { Clock, Search, SquareMinus, SquarePlus } from "lucide-react";
+import { Clock, SquareMinus, SquarePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import SearchField from "../../../components/SearchField";
 import styles from "./TrajectoryToolbar.module.less";
 
 export interface TrajectoryToolbarProps {
@@ -103,21 +104,13 @@ export default function TrajectoryToolbar({
           <span>{callsLabel}</span>
         </button>
       </div>
-      <label className={styles.search}>
-        <Search
-          size={12}
-          strokeWidth={2}
-          aria-hidden
-          className={styles.searchIcon}
-        />
-        <input
-          type="search"
-          value={searchQuery}
-          placeholder={searchLabel}
-          aria-label={searchLabel}
-          onChange={(event) => onSearchQueryChange(event.target.value)}
-        />
-      </label>
+      <SearchField
+        size="sm"
+        className={styles.search}
+        value={searchQuery}
+        onChange={onSearchQueryChange}
+        placeholder={searchLabel}
+      />
     </div>
   );
 }

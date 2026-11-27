@@ -6,6 +6,15 @@ import {
 } from "./desktopSession";
 import i18n from "../i18n";
 import { markNavigatingAway } from "../utils/reloadOnStaleChunk";
+import { cachePolicyFor, invalidationPrefixesFor } from "./cachePolicy";
+import {
+  buildCacheKey,
+  getCacheUserId,
+  invalidateQuery,
+  readFreshQuery,
+  setCacheUserId,
+  writeQueryData,
+} from "./queryCache";
 
 const AUTH_TOKEN_KEY = "auth_token";
 /** sessionStorage handoff for SSO redirects / popups (default = remember). */
@@ -103,6 +112,14 @@ export function clearAuthToken() {
   sessionStorage.removeItem(AUTH_REMEMBER_PREF_KEY);
   localStorage.removeItem("octop:active-agent");
   setActiveAgentId(null);
+  // Never let the next account paint the previous account's cached data.
+  setCacheUserId(null);
+  // The service worker caches read-only API GETs by URL only; drop them on
+  // logout so a shared browser profile cannot serve them offline to the next
+  // user.
+  if (typeof caches !== "undefined") {
+    void caches.delete("api-readonly").catch(() => undefined);
+  }
 }
 
 /** Persist a sliding-renewed access token from an API response, if present. */
@@ -208,6 +225,43 @@ export function setActiveAgentId(id: string | null) {
 /** Read the active agent id (e.g. from non-React code). */
 export function getActiveAgentId(): string | null {
   return activeAgentId;
+}
+
+/**
+ * Cache key for one request path. Mirrors ``request()`` scope exactly so the
+ * hook and the transport layer read the same slot.
+ */
+export function queryCacheKey(path: string): string {
+  return buildCacheKey(path, {
+    userId: getCacheUserId(),
+    // Only agent-scoped resources vary by the active expert; list/config
+    // endpoints stay shared so switching experts does not throw them away.
+    agentId: isAgentScopedPath(path) ? activeAgentId : null,
+    locale: i18n.language,
+  });
+}
+
+function requestMethod(options: RequestInit): string {
+  return (options.method ?? "GET").toUpperCase();
+}
+
+/** Cache policy for a request, or null when this call must bypass the cache. */
+function requestCachePolicy(
+  path: string,
+  method: string,
+  options: RequestInit,
+): ReturnType<typeof cachePolicyFor> {
+  if (method !== "GET") return null;
+  if (options.cache === "no-store" || options.cache === "reload") return null;
+  return cachePolicyFor(path);
+}
+
+/** A successful write makes the owning read caches stale. */
+function applyMutationInvalidation(method: string, path: string): void {
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
+  for (const prefix of invalidationPrefixesFor(path)) {
+    invalidateQuery(prefix);
+  }
 }
 
 /**
@@ -427,6 +481,14 @@ export async function request<T = unknown>(
 ): Promise<T> {
   assertNotSetupLocked(path);
 
+  const method = requestMethod(options);
+  const policy = requestCachePolicy(path, method, options);
+  const cacheKey = policy ? queryCacheKey(path) : "";
+  if (policy) {
+    const hit = readFreshQuery<T>(cacheKey);
+    if (hit.hit) return hit.data;
+  }
+
   const url = getApiUrl(path);
 
   const headers = buildHeaders(path, options.headers);
@@ -463,6 +525,8 @@ export async function request<T = unknown>(
     );
   }
 
+  applyMutationInvalidation(method, path);
+
   if (response.status === 204) {
     return undefined as T;
   }
@@ -472,7 +536,14 @@ export async function request<T = unknown>(
     return (await response.text()) as unknown as T;
   }
 
-  return (await response.json()) as T;
+  const data = (await response.json()) as T;
+  // Respect a server's explicit no-store even if the path is allowlisted.
+  const responseCacheControl =
+    response.headers.get("cache-control")?.toLowerCase() ?? "";
+  if (policy && !responseCacheControl.includes("no-store")) {
+    writeQueryData(cacheKey, path, data, policy);
+  }
+  return data;
 }
 
 /**
@@ -605,6 +676,8 @@ export async function requestStream(
     );
   }
 
+  applyMutationInvalidation(requestMethod(options), path);
+
   if (!response.body) {
     throw new Error("Empty stream from server");
   }
@@ -713,6 +786,8 @@ export async function requestUpload<T = unknown>(
           );
           return;
         }
+
+        applyMutationInvalidation(method.toUpperCase(), path);
 
         try {
           resolve((await response.json()) as T);

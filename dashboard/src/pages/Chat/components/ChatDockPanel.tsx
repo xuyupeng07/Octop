@@ -81,6 +81,8 @@ interface ChatDockPanelProps {
   surfaceVisible?: boolean;
   /** Open workspace / browser / terminal / file-list tabs from the title-bar +. */
   addTab?: ChatDockAddTabHandlers;
+  /** Docked but folded away; stays mounted (keep-alive) with zero size. */
+  inactive?: boolean;
 }
 
 function hasOpenKind(tabs: readonly DockTab[], kind: DockTab["kind"]): boolean {
@@ -208,6 +210,7 @@ const ChatDockPanel: React.FC<ChatDockPanelProps> = ({
   isStreamingTurn = false,
   surfaceVisible = true,
   addTab,
+  inactive = false,
 }) => {
   const { t } = useTranslation();
   const currentUser = useCurrentUser();
@@ -526,6 +529,7 @@ const ChatDockPanel: React.FC<ChatDockPanelProps> = ({
       title={tabBar}
       toolbarActions={toolbarActions}
       overlayMenuOpen={addTabMenuOpen}
+      inactive={inactive}
     >
       <div className={styles.dockTabBodies}>
         {openTabs.some((tab) => tab.kind === "files") && (

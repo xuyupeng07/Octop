@@ -1,6 +1,6 @@
-import type { PointerEvent } from "react";
+import type { HTMLAttributes, PointerEvent } from "react";
 import { Tooltip } from "antd";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import styles from "./RailEdgeControl.module.less";
 
@@ -36,8 +36,18 @@ interface RailEdgeControlProps {
    */
   onResizeStart?: (event: PointerEvent<HTMLDivElement>) => void;
   resizeLabel?: string;
+  /**
+   * Extra props for the resize grip: ARIA value bounds, keyboard handling and
+   * double-click reset. ``className`` / ``role`` stay owned by this component.
+   */
+  resizeGripProps?: HTMLAttributes<HTMLDivElement>;
   /** Keep the divider line without the hover toggle (nav fold lives elsewhere). */
   showToggle?: boolean;
+  /**
+   * Chevron direction while expanded. Left-anchored rails collapse to the left
+   * (default); a right-docked panel collapses to the right.
+   */
+  chevron?: "left" | "right";
 }
 
 /**
@@ -56,7 +66,9 @@ export default function RailEdgeControl({
   placement = "center",
   onResizeStart,
   resizeLabel,
+  resizeGripProps,
   showToggle = true,
+  chevron = "left",
 }: RailEdgeControlProps) {
   const { t } = useTranslation();
   const ariaLabel =
@@ -64,6 +76,7 @@ export default function RailEdgeControl({
     (expanded
       ? t("layout.collapsePanel", "收起面板")
       : t("layout.expandPanel", "展开面板"));
+  const pointingRight = expanded ? chevron === "right" : chevron === "left";
 
   return (
     <div
@@ -80,6 +93,7 @@ export default function RailEdgeControl({
       {showLine ? <div className={styles.line} aria-hidden /> : null}
       {onResizeStart ? (
         <div
+          {...resizeGripProps}
           className={styles.resizeGrip}
           onPointerDown={onResizeStart}
           role="separator"
@@ -107,11 +121,14 @@ export default function RailEdgeControl({
             aria-expanded={expanded}
             aria-keyshortcuts={shortcut}
           >
-            {expanded ? (
-              <ChevronLeft size={15} strokeWidth={2} aria-hidden />
-            ) : (
-              <ChevronRight size={15} strokeWidth={2} aria-hidden />
-            )}
+            <ChevronLeft
+              size={15}
+              strokeWidth={2}
+              aria-hidden
+              className={`${styles.chevron} ${
+                pointingRight ? styles.chevronFlipped : ""
+              }`}
+            />
           </button>
         </Tooltip>
       ) : null}

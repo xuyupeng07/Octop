@@ -34,7 +34,8 @@ export function buildOnboardingSteps(
     steps.push({
       key: "experts",
       path: "/experts",
-      navKey: "experts",
+      // 专家 / 技能包 / 连接器 / 知识库 share one sidebar entry.
+      navKey: "resources",
       variant: "default",
     });
   }
@@ -60,7 +61,7 @@ export function buildOnboardingSteps(
     steps.push({
       key: "knowledgeBases",
       path: "/knowledge-bases",
-      navKey: "knowledge-bases",
+      navKey: "resources",
       variant: "default",
     });
   }
@@ -68,7 +69,7 @@ export function buildOnboardingSteps(
     steps.push({
       key: "skillPackages",
       path: "/skill-packages",
-      navKey: "skill-packages",
+      navKey: "resources",
       variant: "default",
     });
   }

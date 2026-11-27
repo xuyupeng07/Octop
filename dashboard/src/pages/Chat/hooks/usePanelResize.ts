@@ -1,33 +1,24 @@
-import { useCallback, useRef, useState } from "react";
-import { beginPointerDragSession } from "../../../hooks/usePointerDragSession";
+import { useCallback, useMemo, useRef } from "react";
+import { useResizablePanel } from "../../../hooks/useResizablePanel";
 
 export type PanelSizes = { rightWidth: number; bottomHeight: number };
 export type PanelResizeDirection = "horizontal" | "vertical";
 
 const MIN_SIZE = 280;
 
-function applyPanelSize(
-  el: HTMLElement | null,
-  direction: PanelResizeDirection,
-  size: number,
-) {
-  if (!el) return;
-  if (direction === "horizontal") {
-    el.style.width = `${size}px`;
-  } else {
-    el.style.height = `${size}px`;
-  }
-}
-
 /**
  * Resolve the element that owns the docked panel's width/height.
  *
- * The handle's nextElementSibling is the keep-alive host, which uses
- * ``display: contents`` while open — inline width/height on it are inert, so
- * the size must be written to the inner ``[data-dock-panel]`` element.
+ * The handle sits inside a seam wrapper (right rail) or is a direct sibling of
+ * the keep-alive host (bottom rail). The host uses ``display: contents`` while
+ * open — inline width/height on it are inert, so the size must be written to
+ * the inner ``[data-dock-panel]`` element.
  */
 function resolvePanelElement(handle: HTMLElement): HTMLElement | null {
-  const sibling = handle.nextElementSibling;
+  const seam = handle.closest("[data-dock-seam]");
+  const sibling =
+    (seam instanceof HTMLElement ? seam.nextElementSibling : null) ??
+    handle.nextElementSibling;
   if (!(sibling instanceof HTMLElement)) return null;
   if (sibling.hasAttribute("data-dock-panel")) return sibling;
   return sibling.querySelector<HTMLElement>("[data-dock-panel]");
@@ -36,96 +27,80 @@ function resolvePanelElement(handle: HTMLElement): HTMLElement | null {
 /**
  * Shared docked-panel resize (right width / bottom height).
  *
- * During drag we mutate the panel element's size directly (rAF-batched) so
- * React does not re-render the chat tree / iframes on every pointermove.
- * React state + persist run only on pointerup.
+ * Two one-axis controllers from {@link useResizablePanel}; live drags write to
+ * the dock element, commits update the persisted size object. The returned
+ * handle props add keyboard support and ARIA separator semantics.
  */
 export function usePanelResize(
   initialSizes: PanelSizes,
   onPersist: (sizes: PanelSizes) => void,
 ) {
-  const [panelSizes, setPanelSizes] = useState(initialSizes);
-  const [isResizing, setIsResizing] = useState(false);
-  const panelSizesRef = useRef(panelSizes);
-  panelSizesRef.current = panelSizes;
-  const resizeStartRef = useRef({ pos: 0, size: 0 });
-  const pendingSizeRef = useRef<number | null>(null);
-  const panelElRef = useRef<HTMLElement | null>(null);
-  const directionRef = useRef<PanelResizeDirection>("horizontal");
+  const initialRef = useRef(initialSizes);
   const onPersistRef = useRef(onPersist);
   onPersistRef.current = onPersist;
+  const sizesRef = useRef<PanelSizes>(initialSizes);
+
+  const width = useResizablePanel({
+    axis: "x",
+    min: MIN_SIZE,
+    max: () => window.innerWidth * 0.7,
+    defaultSize: initialRef.current.rightWidth,
+    invert: true,
+    onCommit: (rightWidth) => {
+      const next = { ...sizesRef.current, rightWidth };
+      sizesRef.current = next;
+      onPersistRef.current(next);
+    },
+  });
+  const height = useResizablePanel({
+    axis: "y",
+    min: MIN_SIZE,
+    max: () => window.innerHeight * 0.75,
+    defaultSize: initialRef.current.bottomHeight,
+    invert: true,
+    onCommit: (bottomHeight) => {
+      const next = { ...sizesRef.current, bottomHeight };
+      sizesRef.current = next;
+      onPersistRef.current(next);
+    },
+  });
+  const panelSizes = useMemo(
+    () => ({ rightWidth: width.size, bottomHeight: height.size }),
+    [height.size, width.size],
+  );
+  sizesRef.current = panelSizes;
+
+  const { startResize: startWidthResize, setSize: setWidthSize } = width;
+  const { startResize: startHeightResize, setSize: setHeightSize } = height;
 
   const handleResizeStart = useCallback(
     (e: React.PointerEvent, direction: PanelResizeDirection) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-
-      const resizeHandle = e.currentTarget as HTMLElement;
-      panelElRef.current = resolvePanelElement(resizeHandle);
-      if (panelElRef.current) {
-        panelElRef.current.setAttribute("data-dock-resizing", "1");
-        if (!panelElRef.current.hasAttribute("data-dock-panel")) {
-          panelElRef.current.setAttribute("data-dock-panel", "");
-        }
+      const panelEl = resolvePanelElement(e.currentTarget as HTMLElement);
+      if (direction === "horizontal") {
+        startWidthResize(e, { targetEl: panelEl });
+      } else {
+        startHeightResize(e, { targetEl: panelEl });
       }
-
-      const sizes = panelSizesRef.current;
-      const pos = direction === "horizontal" ? e.clientX : e.clientY;
-      const size =
-        direction === "horizontal" ? sizes.rightWidth : sizes.bottomHeight;
-      resizeStartRef.current = { pos, size };
-      pendingSizeRef.current = size;
-      directionRef.current = direction;
-      setIsResizing(true);
-
-      beginPointerDragSession({
-        pointerId: e.pointerId,
-        target: resizeHandle,
-        cursor: direction === "horizontal" ? "col-resize" : "row-resize",
-        onMove: (clientX, clientY) => {
-          const currentPos =
-            directionRef.current === "horizontal" ? clientX : clientY;
-          const delta = resizeStartRef.current.pos - currentPos;
-          const newSize = Math.max(
-            MIN_SIZE,
-            Math.min(
-              resizeStartRef.current.size + delta,
-              directionRef.current === "horizontal"
-                ? window.innerWidth * 0.7
-                : window.innerHeight * 0.75,
-            ),
-          );
-          pendingSizeRef.current = newSize;
-          applyPanelSize(panelElRef.current, directionRef.current, newSize);
-        },
-        onEnd: () => {
-          const dir = directionRef.current;
-          const finalSize =
-            pendingSizeRef.current ??
-            (dir === "horizontal"
-              ? panelSizesRef.current.rightWidth
-              : panelSizesRef.current.bottomHeight);
-          pendingSizeRef.current = null;
-          if (panelElRef.current) {
-            panelElRef.current.removeAttribute("data-dock-resizing");
-          }
-          panelElRef.current = null;
-          setIsResizing(false);
-
-          setPanelSizes((prev) => {
-            const next =
-              dir === "horizontal"
-                ? { ...prev, rightWidth: finalSize }
-                : { ...prev, bottomHeight: finalSize };
-            onPersistRef.current(next);
-            return next;
-          });
-        },
-      });
     },
-    [],
+    [startHeightResize, startWidthResize],
   );
 
-  return { panelSizes, setPanelSizes, isResizing, handleResizeStart };
+  /** Legacy API for callers that set both sizes at once. */
+  const setPanelSizes = useCallback(
+    (next: PanelSizes) => {
+      sizesRef.current = next;
+      setWidthSize(next.rightWidth);
+      setHeightSize(next.bottomHeight);
+    },
+    [setHeightSize, setWidthSize],
+  );
+
+  return {
+    panelSizes,
+    setPanelSizes,
+    isResizing: width.isResizing || height.isResizing,
+    handleResizeStart,
+    rightHandleProps: width.handleProps,
+    bottomHandleProps: height.handleProps,
+  };
 }

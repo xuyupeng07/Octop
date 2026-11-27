@@ -1,15 +1,38 @@
 import { useEffect, useState } from "react";
 import { octopSettingsApi } from "../api/modules/settings";
 
-/** Coalesce Header + Sidebar mounts so first paint hits capabilities once. */
-let inFlight: Promise<boolean> | null = null;
+export interface ServerCapabilities {
+  mobileEnabled: boolean;
+  /** Remote Desktop pages/routes; hidden unless the host enables them. */
+  remoteDesktopEnabled: boolean;
+  /** Agent collaboration (ACP) pages/routes; hidden unless the host enables them. */
+  agentCollabEnabled: boolean;
+}
 
-async function loadMobileEnabled(): Promise<boolean> {
+const DEFAULT_CAPABILITIES: ServerCapabilities = {
+  mobileEnabled: false,
+  remoteDesktopEnabled: false,
+  agentCollabEnabled: false,
+};
+
+/** One fetch per page load; Header + Sidebar + route guards share it. */
+let inFlight: Promise<ServerCapabilities> | null = null;
+/** Last resolved value so later mounts paint without a loading frame. */
+let lastResolved: ServerCapabilities | null = null;
+
+function loadCapabilities(): Promise<ServerCapabilities> {
   if (inFlight) return inFlight;
   inFlight = octopSettingsApi
     .capabilities()
-    .then((data) => Boolean(data.mobile?.enabled))
-    .catch(() => false)
+    .then((data) => {
+      lastResolved = {
+        mobileEnabled: Boolean(data.mobile?.enabled),
+        remoteDesktopEnabled: Boolean(data.remote_desktop),
+        agentCollabEnabled: Boolean(data.agent_collab),
+      };
+      return lastResolved;
+    })
+    .catch(() => DEFAULT_CAPABILITIES)
     .finally(() => {
       inFlight = null;
     });
@@ -17,14 +40,16 @@ async function loadMobileEnabled(): Promise<boolean> {
 }
 
 export function useServerCapabilities() {
-  const [mobileEnabled, setMobileEnabled] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [capabilities, setCapabilities] = useState<ServerCapabilities>(
+    lastResolved ?? DEFAULT_CAPABILITIES,
+  );
+  const [loading, setLoading] = useState(lastResolved === null);
 
   useEffect(() => {
     let cancelled = false;
-    void loadMobileEnabled().then((enabled) => {
+    void loadCapabilities().then((next) => {
       if (!cancelled) {
-        setMobileEnabled(enabled);
+        setCapabilities(next);
         setLoading(false);
       }
     });
@@ -33,5 +58,5 @@ export function useServerCapabilities() {
     };
   }, []);
 
-  return { mobileEnabled, loading };
+  return { ...capabilities, loading };
 }

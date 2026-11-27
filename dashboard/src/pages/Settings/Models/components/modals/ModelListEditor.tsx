@@ -14,7 +14,6 @@ import {
   Download,
   Pencil,
   Plus,
-  Search,
   Trash2,
   X,
   Zap,
@@ -32,6 +31,7 @@ import { isEmbeddingModel } from "../../useProviders";
 import { isOnnxProviderRow } from "../../presetUtils";
 import { ModelMetaTags } from "../../modelMeta";
 import { TokenCountInput } from "@/components/TokenCountInput";
+import SearchField from "@/components/SearchField";
 import styles from "../../index.module.less";
 
 /** Common context-window sizes (absolute tokens). */
@@ -499,11 +499,10 @@ export function ModelListEditor({
   return (
     <div>
       {models.length > 0 && (
-        <Input
-          allowClear
+        <SearchField
+          clearable
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          prefix={<Search size={14} />}
+          onChange={setSearchQuery}
           placeholder={t("models.searchModelsPlaceholder")}
           style={{ marginTop: 12 }}
         />

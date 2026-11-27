@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import AvatarDropdown from "../components/AvatarDropdown";
+import SmoothCollapse from "../components/SmoothCollapse";
 import { ChevronDown, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import cx from "classnames";
 import { useTheme } from "../context/ThemeContext";
@@ -14,7 +22,10 @@ import { useCurrentUser, useSetCurrentUser } from "../hooks/useCurrentUser";
 import { useUpdateStatus } from "../hooks/useUpdateStatus";
 import { prefetchRoute } from "../routes/prefetch";
 import { useServerCapabilities } from "../hooks/useServerCapabilities";
-import { EXPAND_CHAT_RAIL_EVENT } from "../pages/Chat/chatRailEvents";
+import {
+  EXPAND_CHAT_RAIL_EVENT,
+  NEW_CHAT_EVENT,
+} from "../pages/Chat/chatRailEvents";
 import {
   CHAT_HISTORY_RAIL_ID,
   OPEN_NAV_RECORDS_EVENT,
@@ -126,6 +137,12 @@ interface SidebarProps {
   /** Desktop brand-row fold. Falls back to `onToggle`. */
   onNavFold?: () => void;
   isMobile?: boolean;
+  /** Desktop expanded rail width. Falls back to `EXPANDED_WIDTH`. */
+  railWidth?: number;
+  /** Desktop rail element, so the seam can resize it during a drag. */
+  railRef?: RefObject<HTMLDivElement>;
+  /** True while the seam is dragged: suppresses the width transition. */
+  isRailResizing?: boolean;
 }
 
 function NavItemButton({
@@ -331,22 +348,23 @@ function NavList({
               />
             </button>
 
-            {!groupCollapsed && (
-              <div className={styles.navGroupItems}>
-                {visibleItems.map((item) => (
-                  <NavItemButton
-                    key={item.key}
-                    item={item}
-                    active={selectedKey === item.key}
-                    isMobile={isMobile}
-                    onNavigate={onNavigate}
-                    role={role}
-                    hasUpdate={hasUpdate}
-                    t={t}
-                  />
-                ))}
-              </div>
-            )}
+            <SmoothCollapse
+              open={!groupCollapsed}
+              innerClassName={styles.navGroupItems}
+            >
+              {visibleItems.map((item) => (
+                <NavItemButton
+                  key={item.key}
+                  item={item}
+                  active={selectedKey === item.key}
+                  isMobile={isMobile}
+                  onNavigate={onNavigate}
+                  role={role}
+                  hasUpdate={hasUpdate}
+                  t={t}
+                />
+              ))}
+            </SmoothCollapse>
           </div>
         );
       })}
@@ -360,6 +378,9 @@ export default function Sidebar({
   onToggle,
   onNavFold,
   isMobile,
+  railWidth,
+  railRef,
+  isRailResizing,
 }: SidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -369,13 +390,19 @@ export default function Sidebar({
   const user = useCurrentUser();
   const setUser = useSetCurrentUser();
   const { hasUpdate } = useUpdateStatus();
-  const { mobileEnabled } = useServerCapabilities();
+  const { mobileEnabled, remoteDesktopEnabled, agentCollabEnabled } =
+    useServerCapabilities();
   const { layoutMode, minimalPane, setMinimalPane } = useLayoutMode();
   const isMinimal = layoutMode === "minimal";
   const onChatPath = isChatPath(location.pathname);
   const catalog = useMemo(
-    () => buildNavSections(user, { mobileEnabled }),
-    [user, mobileEnabled],
+    () =>
+      buildNavSections(user, {
+        mobileEnabled,
+        remoteDesktopEnabled,
+        agentCollabEnabled,
+      }),
+    [user, mobileEnabled, remoteDesktopEnabled, agentCollabEnabled],
   );
   const [savedLayout, setSavedLayout] = useState<SidebarNavLayout | null>(null);
   const [customizerOpen, setCustomizerOpen] = useState(false);
@@ -413,6 +440,10 @@ export default function Sidebar({
     };
   }, [user]);
   const isRailCollapsed = collapsed && !isMobile;
+  // Expanded rail width is user-resizable; collapsed stays a fixed icon rail.
+  const railPx = isRailCollapsed
+    ? COLLAPSED_WIDTH
+    : railWidth ?? EXPANDED_WIDTH;
   const desktopChrome = useDesktopChromeStyle();
   // macOS traffic lights sit above the brand; Windows already has its own
   // caption row, so the logo starts at the top of the rail.
@@ -447,10 +478,15 @@ export default function Sidebar({
   }, [isMinimal, selectMinimalPane]);
 
   const handleNavigate = (path: string) => {
-    // When navigating to /chat, preserve the current chatId in the URL so the
-    // Chat component is not remounted (key stays the same) and the user stays
-    // on their most recent conversation instead of seeing a blank welcome screen.
-    if (path === "/chat" && window.location.pathname.startsWith("/chat/")) {
+    // The chat entry is a "new task" action: a chat URL without a thread id is
+    // the blank new-task view, so `/chat` never restores the latest thread.
+    // Inside /chat the mounted page owns the reset of model/browser-tool state.
+    if (path === "/chat") {
+      if (isChatPath(location.pathname)) {
+        window.dispatchEvent(new Event(NEW_CHAT_EVENT));
+      } else {
+        navigate("/chat");
+      }
       if (isMobile) onToggle();
       return;
     }
@@ -462,12 +498,14 @@ export default function Sidebar({
     <>
       <img
         src={isRailCollapsed ? publicUrl("logo_mark.png") : wordmarkSrc}
-        alt="品誉 AI"
+        alt="品誉 AI 专家团"
         className={isRailCollapsed ? styles.brandMarkCollapsed : undefined}
         style={{
-          height: isRailCollapsed ? 26 : isMobile ? 38 : 36,
+          // 42px keeps the wordmark (~148px wide, 3.52:1) inside the brand
+          // row even at the 200px minimum rail width next to the fold control.
+          height: isRailCollapsed ? 26 : 42,
           width: "auto",
-          maxWidth: isRailCollapsed ? 36 : isMobile ? 190 : 160,
+          maxWidth: isRailCollapsed ? 36 : 160,
           objectFit: "contain",
           display: "block",
           flexShrink: 0,
@@ -482,10 +520,10 @@ export default function Sidebar({
       style={{
         flexShrink: 0,
         // Collapsed avatar is centered, so its left gap is half the leftover
-        // rail width. The same gap sits under it. 32px is `.accountAvatar`.
+        // rail width. The same gap sits under it. 30px is `.accountAvatar`.
         padding: isRailCollapsed
-          ? `10px 0 calc((max(${COLLAPSED_WIDTH}px, var(--window-controls-inset-start, 0px)) - 32px) / 2)`
-          : "10px 12px",
+          ? `4px 0 calc((max(${COLLAPSED_WIDTH}px, var(--window-controls-inset-start, 0px)) - 30px) / 2)`
+          : "4px 8px",
         display: "flex",
         justifyContent: isRailCollapsed ? "center" : "stretch",
       }}
@@ -787,19 +825,22 @@ export default function Sidebar({
   return (
     <div className={styles.navRailHost}>
       <div
+        ref={railRef}
         className={styles.navRail}
         style={{
-          width: isRailCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH,
+          width: railPx,
           // On macOS the collapsed rail is the traffic-light column.
           // Icons, logo and footer center on it; the shell centers the
-          // lights on the same line.
-          minWidth: `max(${
-            isRailCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH
-          }px, var(--window-controls-inset-start, 0px))`,
+          // lights on the same line. While the user drags, the floor is
+          // dropped so the rail can follow the pointer inward.
+          minWidth: isRailResizing
+            ? 0
+            : `max(${railPx}px, var(--window-controls-inset-start, 0px))`,
           background: "var(--fn-sidebar-bg)",
           borderRight: "none",
-          transition:
-            "width 0.25s cubic-bezier(0.4, 0, 0.2, 1), min-width 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
+          transition: isRailResizing
+            ? "none"
+            : "width 0.25s cubic-bezier(0.4, 0, 0.2, 1), min-width 0.25s cubic-bezier(0.4, 0, 0.2, 1)",
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",

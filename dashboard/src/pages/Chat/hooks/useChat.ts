@@ -4,6 +4,7 @@ import {
   useRef,
   useSyncExternalStore,
   useEffect,
+  useLayoutEffect,
 } from "react";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import type {
@@ -953,7 +954,10 @@ export function useChat(
   const failedHistoryOperation = useRef<"initial" | "older" | "latest">(
     "initial",
   );
-  useEffect(() => {
+  // Clear the previous thread's failure before the browser paints the thread we
+  // just switched to, so its error banner cannot appear for one frame on a
+  // healthy conversation (and cannot suppress that thread's welcome).
+  useLayoutEffect(() => {
     setHistoryError(false);
   }, [stableSessionId]);
 
@@ -1025,7 +1029,7 @@ export function useChat(
   const sendMessage = useCallback(
     (
       text: string,
-      _sessionKey: string,
+      sessionKey: string,
       agentId: string,
       attachments?: ChatAttachment[],
       storeKey?: string,
@@ -1071,7 +1075,7 @@ export function useChat(
         key,
         text,
         agentId,
-        "",
+        sessionKey,
         attachments,
         undefined,
         modelRef,

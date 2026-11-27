@@ -1,0 +1,610 @@
+/* Route skeletons for the 专家与资源 hub. Every metric here is copied from the
+   real page CSS (card sizes, gaps, paddings) so the placeholder and the loaded
+   page occupy the same boxes. */
+
+.sectionTabs {
+  flex: none;
+  margin-bottom: 12px;
+}
+
+/* PageShell.Tabbed keeps a 16px tab margin plus an 8px body inset. */
+.tabbedSectionTabs {
+  margin-bottom: 24px;
+}
+
+/* Ant Design pins a 12px gutter on the tab content holder so cards clear the
+   scrollbar; keep the skeleton body on the same width. */
+.tabbedBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-right: 12px;
+  overflow: hidden;
+}
+
+.gridToolbar,
+.listToolbar,
+.paneToolbar,
+.detailToolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  box-sizing: border-box;
+  padding-top: 4px;
+}
+
+.gridToolbar {
+  align-items: flex-start;
+  height: auto;
+  min-height: 40px;
+}
+
+.listToolbar {
+  margin-bottom: 16px;
+}
+
+.toolbarLeft,
+.toolbarRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pushEnd {
+  margin-left: auto;
+}
+
+.flexGrow {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ── Experts ────────────────────────────────────────────────────── */
+
+.expertGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  row-gap: 16px;
+  column-gap: 12px;
+  padding: 20px 0 40px;
+  overflow: hidden;
+}
+
+.expertCard {
+  min-height: 196px;
+}
+
+.expertHeader {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 88.5px;
+  box-sizing: border-box;
+  padding: 14px 16px 10px;
+}
+
+.expertTitle {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+  min-width: 0;
+}
+
+.expertMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.expertDesc {
+  flex: none;
+  margin: 0 16px 2px;
+}
+
+.expertFooter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding: 10px 16px 14px;
+}
+
+/* ── Expert detail ──────────────────────────────────────────────── */
+
+.detailHeader {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 134.8px;
+  box-sizing: border-box;
+  margin-bottom: 12px;
+  padding-bottom: 17px;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+
+.backRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 32px;
+}
+
+.profileRow {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 12px;
+  height: 73.8px;
+  margin-top: 12px;
+}
+
+.profileText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.profileActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.primaryTabs {
+  flex: none;
+  margin-bottom: 12px;
+}
+
+.secondaryTabs {
+  flex: none;
+  margin-bottom: 16px;
+}
+
+.detailContent {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-right: 12px;
+  overflow: hidden;
+}
+
+.detailToolbar {
+  flex: none;
+  height: 36.5px;
+  margin-top: 6px;
+  padding-top: 4px;
+}
+
+.detailGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  row-gap: 16px;
+  column-gap: 12px;
+  padding-top: 20px;
+  padding-bottom: 40px;
+  overflow: hidden;
+}
+
+/* ── Skill cards (expert detail + skill packages) ───────────────── */
+
+.skillCard {
+  min-height: 156px;
+  padding: 16px;
+  gap: 8px;
+}
+
+.skillHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.skillTitle {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.skillFooter {
+  display: flex;
+  align-items: center;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+/* ── Two-pane list + detail (skills / knowledge) ────────────────── */
+
+.layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-lg);
+  background: var(--fn-bg-container);
+}
+
+.aside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  width: 280px;
+  min-height: 0;
+  padding: 16px;
+  background: var(--fn-bg-secondary);
+  border-right: 1px solid var(--fn-border-secondary);
+  overflow: hidden;
+}
+
+.asideHeader {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 18px;
+}
+
+.asideActions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.asideList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 4px 12px 4px 2px;
+  overflow: hidden;
+}
+
+.listItem {
+  gap: 8px;
+  min-height: 112px;
+  padding: 12px;
+}
+
+.listItemHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.listItemMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.detailPane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px 0 40px;
+  overflow: hidden;
+}
+
+.kbDetailPane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px 0;
+  overflow: hidden;
+}
+
+.paneToolbar {
+  margin-bottom: 20px;
+}
+
+.skillGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  row-gap: 16px;
+  column-gap: 12px;
+  overflow: hidden;
+}
+
+/* ── Knowledge documents ────────────────────────────────────────── */
+
+.docGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  row-gap: 14px;
+  column-gap: 12px;
+  overflow: hidden;
+}
+
+.docCard {
+  gap: 12px;
+  min-height: 130px;
+  padding: 14px;
+  border-width: 1px;
+}
+
+.docHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.docText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.docFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+
+/* ── Cron jobs ──────────────────────────────────────────────────── */
+
+.cronGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  row-gap: 16px;
+  column-gap: 12px;
+  padding: 4px 0 40px;
+  overflow: hidden;
+}
+
+.cronCard {
+  gap: 10px;
+  min-height: 188px;
+  padding: 16px;
+  border-width: 1px;
+}
+
+.cronHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cronTitle {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cronMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cronFooter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+/* ── Connectors ─────────────────────────────────────────────────── */
+
+.pillRow {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.connectorGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  row-gap: 16px;
+  column-gap: 12px;
+  overflow: hidden;
+}
+
+.connectorCard {
+  gap: 10px;
+  min-height: 152px;
+  padding: 20px;
+}
+
+.connectorHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.connectorTitle {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.connectorFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+/* ── Workbench ──────────────────────────────────────────────────── */
+
+.workbenchPanel {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: var(--fn-radius-md);
+  background: var(--fn-bg-container);
+}
+
+.workbenchCenter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 24px;
+}
+
+.workbenchActions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+@media (max-width: 767px) {
+  .expertGrid,
+  .cronGrid,
+  .connectorGrid,
+  .detailGrid,
+  .skillGrid,
+  .docGrid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .layout {
+    flex-direction: column;
+    border: none;
+    background: transparent;
+  }
+
+  .aside {
+    flex: 1;
+    width: 100%;
+    padding: 0;
+    background: transparent;
+    border-right: 0;
+  }
+
+  .detailPane,
+  .kbDetailPane {
+    display: none;
+  }
+
+  .expertHeader {
+    height: auto;
+    padding: 14px 14px 10px;
+  }
+}
+
+/* ── Reusable in-page grids ─────────────────────────────────────── */
+
+.asideItems {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.channelGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  row-gap: 16px;
+  column-gap: 12px;
+  overflow: hidden;
+}
+
+.channelCard {
+  gap: 10px;
+  min-height: 160px;
+  padding: 20px;
+  border-width: 1px;
+}
+
+.channelHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.channelFooter {
+  margin-top: auto;
+}
+
+.marketGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  row-gap: 16px;
+  column-gap: 12px;
+  padding: 20px 0 24px;
+  overflow: hidden;
+}
+
+.marketCard {
+  gap: 10px;
+  min-height: 168px;
+  padding: 20px;
+  border-width: 1px;
+}
+
+.marketHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.marketFooter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+@media (max-width: 767px) {
+  .channelGrid,
+  .marketGrid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+.acpToolbar {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.acpText {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

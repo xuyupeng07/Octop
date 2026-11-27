@@ -23,6 +23,7 @@ _FILES_NAME = "octop-files"
 _CRON_NAME = "octop-cron"
 _MEMORY_NAME = "octop-memory"
 _PLUGINS_NAME = "octop-plugins"
+_COMPANY_CONTEXT_NAME = "octop-company-context"
 _LOOPBACK_NAMES = {
     _KNOWLEDGE_NAME,
     _AGENTS_NAME,
@@ -30,6 +31,7 @@ _LOOPBACK_NAMES = {
     _CRON_NAME,
     _MEMORY_NAME,
     _PLUGINS_NAME,
+    _COMPANY_CONTEXT_NAME,
 }
 
 _SCOPES: dict[str, KnowledgeScope] = {}
@@ -307,6 +309,7 @@ async def managed_mcp_specs(
     from octop.infra.agents.managed import is_managed_agent
     from octop.infra.agents.settings.tool_catalog import (
         MANAGED_AGENT_TOOLS,
+        MANAGED_COMPANY_CONTEXT_TOOLS,
         MANAGED_CRON_TOOLS,
         MANAGED_FILE_TOOLS,
         MANAGED_KNOWLEDGE_TOOLS,
@@ -314,6 +317,7 @@ async def managed_mcp_specs(
         tools_disabled_set,
     )
     from octop.infra.connectors.builder import (
+        company_context_mcp_url,
         cron_mcp_url,
         files_mcp_url,
         knowledge_mcp_url,
@@ -361,6 +365,23 @@ async def managed_mcp_specs(
             specs,
             _KNOWLEDGE_NAME,
             knowledge_mcp_url(config=manager._config, token=retain_knowledge_scope(scope)),
+        )
+    context_tools = _enabled(disabled, MANAGED_COMPANY_CONTEXT_TOOLS)
+    if user_id is not None and context_tools:
+        from octop.infra.agents.acp.company_context_mcp import (
+            CompanyContextScope,
+            retain_company_context_scope,
+        )
+
+        _attach(
+            specs,
+            _COMPANY_CONTEXT_NAME,
+            company_context_mcp_url(
+                config=manager._config,
+                token=retain_company_context_scope(
+                    CompanyContextScope(user_id=user_id, locale=locale)
+                ),
+            ),
         )
     agent_tools = _enabled(disabled, MANAGED_AGENT_TOOLS)
     try:
@@ -462,3 +483,34 @@ async def attach_managed_turn(manager: Any, agent_id: str, request: dict[str, An
     )
     if note:
         configurable["acp_prompt_note"] = note
+    # Managed runners keep their own system prompt, so the acting user's
+    # company context rides along with each prompt instead.
+    from octop.infra.company_context.settings import injection_enabled
+    from octop.infra.company_context.store import append_company_context
+
+    paths = getattr(manager, "_paths", None)
+    root = getattr(paths, "root", None)
+    repos = getattr(manager, "_repos", None)
+    settings = getattr(repos, "settings_repo", None)
+    user_id = _user_id(request)
+    writer = bool(configurable.get("company_context_writer"))
+    enabled = bool(
+        user_id is not None and settings is not None and injection_enabled(settings, user_id)
+    )
+    if root is not None and settings is not None and user_id is not None and (enabled or writer):
+        locale = str(configurable.get("locale") or "en")
+        company_context = append_company_context(
+            "",
+            root=root,
+            user_id=user_id,
+            language=locale,
+            writer=writer,
+            include_context=enabled,
+        )
+        if company_context:
+            existing = configurable.get("acp_prompt_note")
+            configurable["acp_prompt_note"] = (
+                f"{existing}\n\n{company_context}"
+                if isinstance(existing, str) and existing
+                else company_context
+            )

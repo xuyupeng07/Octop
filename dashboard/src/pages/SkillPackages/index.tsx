@@ -25,8 +25,8 @@ import type { MenuProps } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import {
+  Boxes,
   ChevronLeft,
-  ChevronRight,
   Download,
   FileDown,
   LayoutGrid,
@@ -55,16 +55,23 @@ import {
   avatarPickerStyles,
   SKILL_PACKAGE_AVATAR_PRESETS,
 } from "../../components/AvatarPicker";
-import { CardSkeleton } from "../../components/Skeleton";
+import {
+  ResourceListItemsSkeleton,
+  SkillCardsGridSkeleton,
+  SkillPackagesBodySkeleton,
+} from "../../components/PageSkeleton/skeletons/resources";
 import { CopyableResourceId } from "../../components/CopyableResourceId";
 import { OctopEmptyMascot } from "../../components/EmptyState";
 import StreamSetupGuide from "../../components/StreamSetupGuide/StreamSetupGuide";
 import { TextAssistBar } from "../../components/TextAssistBar";
 import { useCardTableView } from "../../hooks/useCardTableView";
+import { usePageActivation } from "../../hooks/usePageActivation";
 import { useHorizontalResize } from "../../hooks/useHorizontalResize";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useListPanelCollapsed } from "../../hooks/useListPanelCollapsed";
 import PageShell from "../../layouts/PageShell";
+import RailEdgeControl from "../../components/RailEdgeControl";
+import TabBar from "../../components/TabLabel/TabBar";
 import {
   apiErrorMessage,
   isNotFoundApiError,
@@ -97,6 +104,7 @@ import type { ResourceVisibilityMode } from "../../api/modules/userGroups";
 import { PackageSkillCard } from "./PackageSkillCard";
 import PackageSkillsTable from "./PackageSkillsTable";
 import { SkillsetFromHubDrawer } from "./SkillsetFromHubDrawer";
+import DiscoverSkillsTab from "./DiscoverSkillsTab";
 import styles from "./index.module.less";
 
 type PackageFormValues = {
@@ -151,8 +159,13 @@ function formatPackageCreator(
 export default function SkillPackagesPage() {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
-  const { viewMode, setViewMode, showCardView } = useCardTableView("card");
+  const { viewMode, setViewMode, showCardView } = useCardTableView(
+    "card",
+    "octop:skill-packages:view",
+  );
   const [packages, setPackages] = useState<SkillPackage[]>([]);
+  /** 我的技能 / 发现技能 — second-level tabs inside the 技能包 section. */
+  const [sectionTab, setSectionTab] = useState<"mine" | "discover">("mine");
   const [selected, setSelected] = useState<SkillPackageDetail | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<"list" | "detail">("list");
@@ -185,6 +198,7 @@ export default function SkillPackagesPage() {
     size: sidebarWidth,
     isResizing,
     onResizeStart,
+    handleProps: sidebarResizeHandleProps,
   } = useHorizontalResize({
     min: 200,
     max: 480,
@@ -193,6 +207,16 @@ export default function SkillPackagesPage() {
   });
   const { collapsed: listPanelCollapsed, toggle: toggleListPanel } =
     useListPanelCollapsed("octop:skill-packages:list-collapsed");
+  const listPanelRef = useRef<HTMLElement | null>(null);
+
+  // The list pane stays mounted while folded so the width transition has
+  // content to clip; inert keeps the hidden rows out of the tab order.
+  useEffect(() => {
+    const element = listPanelRef.current;
+    if (!element) return;
+    if (!isMobile && listPanelCollapsed) element.setAttribute("inert", "");
+    else element.removeAttribute("inert");
+  }, [isMobile, listPanelCollapsed]);
 
   const loadPackages = useCallback(
     async (opts?: { silent?: boolean }) => {
@@ -220,6 +244,11 @@ export default function SkillPackagesPage() {
     },
     [t],
   );
+
+  // Keep-alive preserves the list/filter state; revalidate quietly on return.
+  usePageActivation(() => {
+    void loadPackages({ silent: true });
+  });
 
   const loadDetail = useCallback(
     async (packageId: string) => {
@@ -586,7 +615,7 @@ export default function SkillPackagesPage() {
   const skills = selected?.skills ?? [];
   const skillsContent =
     detailLoading && !selected ? (
-      <CardSkeleton count={6} />
+      <SkillCardsGridSkeleton count={6} />
     ) : skills.length === 0 ? (
       <StreamSetupGuide
         className={styles.emptyGuide}
@@ -656,21 +685,49 @@ export default function SkillPackagesPage() {
 
   const showListPane = !isMobile || mobilePane === "list";
   const showDetailPane = !isMobile || mobilePane === "detail";
-  const showListPanel = showListPane && (isMobile || !listPanelCollapsed);
   const showEmptyGuide = !loading && packages.length === 0;
+
+  const sectionTabs = (
+    <TabBar
+      tabs={[
+        { key: "mine", labelKey: "skillPackages.mySkills", icon: Boxes },
+        {
+          key: "discover",
+          labelKey: "skillPackages.discoverSkills",
+          icon: Store,
+        },
+      ]}
+      activeKey={sectionTab}
+      onChange={(key) => setSectionTab(key as "mine" | "discover")}
+    />
+  );
+
+  if (sectionTab === "discover") {
+    return (
+      <PageShell
+        title={t("skillPackages.title")}
+        subtitle={isMobile ? undefined : t("skillPackages.subtitle")}
+        fill
+        headerTabs={sectionTabs}
+      >
+        <DiscoverSkillsTab
+          packages={packages}
+          selectedPackageId={selected?.id ?? null}
+          onInstalled={() => void refreshSelected()}
+        />
+      </PageShell>
+    );
+  }
 
   return (
     <PageShell
       title={t("skillPackages.title")}
       subtitle={isMobile ? undefined : t("skillPackages.subtitle")}
       fill
+      headerTabs={sectionTabs}
     >
       {loading && packages.length === 0 ? (
-        <div className={styles.emptyLayout}>
-          <div className={styles.centered}>
-            <Spin />
-          </div>
-        </div>
+        <SkillPackagesBodySkeleton />
       ) : showEmptyGuide ? (
         <div className={styles.emptyLayout}>
           <StreamSetupGuide
@@ -713,6 +770,7 @@ export default function SkillPackagesPage() {
             styles.layout,
             isResizing && styles.layoutResizing,
             isMobile && styles.layoutMobile,
+            !isMobile && listPanelCollapsed && styles.layoutCollapsed,
           )}
           style={
             {
@@ -720,8 +778,21 @@ export default function SkillPackagesPage() {
             } as CSSProperties
           }
         >
-          {showListPanel ? (
-            <aside className={styles.packageList}>
+          {showListPane ? (
+            <aside
+              ref={listPanelRef}
+              className={cx(
+                styles.packageList,
+                !isMobile && listPanelCollapsed && styles.packageListCollapsed,
+                isResizing && styles.packageListResizing,
+              )}
+              style={
+                isMobile
+                  ? undefined
+                  : { width: listPanelCollapsed ? 0 : sidebarWidth }
+              }
+              aria-hidden={!isMobile && listPanelCollapsed ? true : undefined}
+            >
               <div className={styles.listPanelHeader}>
                 <span className={styles.listPanelTitle}>
                   {t("skillPackages.title")}
@@ -744,9 +815,7 @@ export default function SkillPackagesPage() {
                 </Tooltip>
               </div>
               {loading && packages.length === 0 ? (
-                <div className={styles.centered}>
-                  <Spin />
-                </div>
+                <ResourceListItemsSkeleton count={4} />
               ) : (
                 <List
                   className={styles.list}
@@ -860,50 +929,21 @@ export default function SkillPackagesPage() {
           ) : null}
 
           {!isMobile ? (
-            <div
-              data-split-divider=""
-              className={cx(
-                styles.splitDivider,
-                listPanelCollapsed && styles.splitDividerCollapsed,
-              )}
-            >
-              {!listPanelCollapsed ? (
-                <div
-                  className={styles.resizeHandle}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label={t("skillPackages.resizeSidebar")}
-                  onPointerDown={onResizeStart}
-                />
-              ) : null}
-              <Tooltip
-                title={
+            <div data-split-divider="" className={styles.splitDivider}>
+              <RailEdgeControl
+                expanded={!listPanelCollapsed}
+                placement="center"
+                side="end"
+                onToggle={toggleListPanel}
+                label={
                   listPanelCollapsed
                     ? t("skillPackages.expandListPanel")
                     : t("skillPackages.collapseListPanel")
                 }
-              >
-                <button
-                  type="button"
-                  className={styles.listPanelEdgeToggle}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    toggleListPanel();
-                  }}
-                  onMouseDown={(event) => event.stopPropagation()}
-                  aria-label={
-                    listPanelCollapsed
-                      ? t("skillPackages.expandListPanel")
-                      : t("skillPackages.collapseListPanel")
-                  }
-                >
-                  {listPanelCollapsed ? (
-                    <ChevronRight size={14} strokeWidth={2} />
-                  ) : (
-                    <ChevronLeft size={14} strokeWidth={2} />
-                  )}
-                </button>
-              </Tooltip>
+                onResizeStart={listPanelCollapsed ? undefined : onResizeStart}
+                resizeLabel={t("skillPackages.resizeSidebar")}
+                resizeGripProps={sidebarResizeHandleProps}
+              />
             </div>
           ) : null}
 

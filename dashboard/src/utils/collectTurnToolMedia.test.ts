@@ -68,6 +68,16 @@ describe("fileMediaKey", () => {
       "url:https://example.com/a/b.pdf",
     );
   });
+
+  it("matches relative and per-viewer absolute spellings of one file", () => {
+    const relative = `/api/agents/main/workspace/download?path=${encodeURIComponent(
+      "generated/a.md",
+    )}`;
+    const absolute = `/api/agents/main/workspace/download?path=${encodeURIComponent(
+      "/Users/me/.octop/agents/.users/main/4/generated/a.md",
+    )}`;
+    expect(fileMediaKey(relative)).toBe(fileMediaKey(absolute));
+  });
 });
 
 describe("collectToolMediaFromToolData", () => {
@@ -76,6 +86,26 @@ describe("collectToolMediaFromToolData", () => {
       { name: "send_file_to_user", output: TOOL_OUTPUT },
       AGENT,
       [ATTACHMENT],
+    );
+
+    expect(media.files).toHaveLength(1);
+    expect(media.files[0]?.filename).toBe(FILE_NAME);
+  });
+
+  it("keeps one card when the file arrives as relative and absolute paths", () => {
+    const media = collectToolMediaFromToolData(
+      { name: "send_file_to_user", output: TOOL_OUTPUT },
+      AGENT,
+      [
+        {
+          url: `/api/agents/${AGENT}/workspace/download?path=${encodeURIComponent(
+            `output/第3天/${FILE_NAME}`,
+          )}`,
+          kind: "file",
+          filename: FILE_NAME,
+          mediaType: MIME,
+        },
+      ],
     );
 
     expect(media.files).toHaveLength(1);
@@ -106,6 +136,29 @@ describe("collectToolMediaFromToolData", () => {
 });
 
 describe("collectTurnToolMedia", () => {
+  it("ignores an ls listing that mentions an image", () => {
+    const media = collectTurnToolMedia(
+      turn([
+        {
+          id: "tool-ls",
+          role: "tool",
+          content: "",
+          timestamp: 0,
+          speakerAgentId: AGENT,
+          toolData: {
+            name: "ls",
+            arguments: '{"path":"."}',
+            output:
+              "['/Users/me/.octop/agents/main/avatar.png', '/Users/me/.octop/agents/main/outbound/']",
+          },
+        },
+      ]),
+    );
+
+    expect(media.images).toEqual([]);
+    expect(media.files).toEqual([]);
+  });
+
   it("dedupes the same file across tool messages in one turn", () => {
     const media = collectTurnToolMedia(
       turn([

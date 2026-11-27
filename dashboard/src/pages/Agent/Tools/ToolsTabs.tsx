@@ -10,6 +10,7 @@ import { Puzzle, Share2, Wrench } from "lucide-react";
 import cx from "classnames";
 import TabBar, { type TabBarItem } from "../../../components/TabLabel/TabBar";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
+import { useServerCapabilities } from "../../../hooks/useServerCapabilities";
 import { canAccessKeys } from "../../../utils/permissions";
 import { ACPPanel } from "../ACP";
 import ToolsPanel from "./ToolsPanel";
@@ -34,7 +35,8 @@ export default function ToolsTabs({
   managed = false,
 }: ToolsTabsProps) {
   const user = useCurrentUser();
-  const canAcp = canAccessKeys(user, "admin") && !managed;
+  const { agentCollabEnabled } = useServerCapabilities();
+  const canAcp = agentCollabEnabled && canAccessKeys(user, "admin") && !managed;
   const [activeTab, setActiveTab] = useState<ToolsTab>("builtin");
 
   const tabs = useMemo(

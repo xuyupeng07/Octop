@@ -110,6 +110,9 @@ export function useChatComposerResources(
   const expertKbKey = (expertKnowledgeBaseIds ?? []).join("\0");
   const isNewSession = !activeThreadId || isPendingThread(activeThreadId);
   const composerTouchedRef = useRef(false);
+  // A page loaded directly on a new chat (refresh / bookmark) restores the
+  // stored picks; an in-app "new chat" still reapplies expert defaults.
+  const restoreSavedOnNewChatRef = useRef(isNewSession);
   const [selectedConnectors, setSelectedConnectors] = useState<string[]>([]);
   const [selectedKnowledgeBaseIds, setSelectedKnowledgeBaseIds] = useState<
     string[]
@@ -182,7 +185,12 @@ export function useChatComposerResources(
   }, [resolvedAgentId]);
 
   useEffect(() => {
-    if (isNewSession) composerTouchedRef.current = false;
+    if (!isNewSession) {
+      // A real conversation started or was opened; later new chats reset.
+      restoreSavedOnNewChatRef.current = false;
+      return;
+    }
+    if (!restoreSavedOnNewChatRef.current) composerTouchedRef.current = false;
   }, [isNewSession]);
 
   // The chat picker shows an explicit choice only: this thread's override, or
@@ -310,7 +318,7 @@ export function useChatComposerResources(
           // once before the expert row exists; that partial result must
           // not block expert / default-open picks when they arrive.
           ignorePrev: !composerTouchedRef.current,
-          ignoreSaved: isNewSession,
+          ignoreSaved: isNewSession && !restoreSavedOnNewChatRef.current,
           preferPrev: composerTouchedRef.current,
         });
         return sameIds(prev, next) ? prev : next;
@@ -421,7 +429,7 @@ export function useChatComposerResources(
           defaults,
           allowed,
           ignorePrev: !composerTouchedRef.current,
-          ignoreSaved: isNewSession,
+          ignoreSaved: isNewSession && !restoreSavedOnNewChatRef.current,
           preferPrev: composerTouchedRef.current,
         });
         const next =

@@ -44,6 +44,7 @@ async def test_invite_create_list_redeem_and_one_time(env) -> None:
             "code": code,
             "username": "bob_invitee",
             "password": "InvitePass12",
+            "phone": "13800138000",
             "display_name": "Bob",
         },
     )
@@ -52,6 +53,7 @@ async def test_invite_create_list_redeem_and_one_time(env) -> None:
     assert body["access_token"]
     assert body["user"]["username"] == "bob_invitee"
     assert body["user"]["role"] == "user"
+    assert body["user"]["phone"] == "13800138000"
     assert body["user"]["permissions"] == []
 
     me = await c.get(
@@ -87,6 +89,7 @@ async def test_invite_create_list_redeem_and_one_time(env) -> None:
             "code": code,
             "username": "other_user",
             "password": "InvitePass12",
+            "phone": "13800138001",
         },
     )
     assert again.status_code == 409
@@ -97,6 +100,60 @@ async def test_invite_create_list_redeem_and_one_time(env) -> None:
     assert row["status"] == "used"
     assert row["used_count"] == 1
     assert row["remaining_uses"] == 0
+
+
+async def test_invite_redeem_requires_valid_phone(env) -> None:
+    c, _srv, auth = env
+    created = await c.post("/api/users/invites", headers=auth, json={})
+    assert created.status_code == 201
+    code = created.json()["code"]
+
+    missing = await c.post(
+        "/api/auth/invite/redeem",
+        json={"code": code, "username": "no_phone", "password": "InvitePass12"},
+    )
+    assert missing.status_code == 422
+
+    invalid = await c.post(
+        "/api/auth/invite/redeem",
+        json={
+            "code": code,
+            "username": "bad_phone",
+            "password": "InvitePass12",
+            "phone": "12345",
+        },
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["error"]["code"] == "PHONE_INVALID"
+
+    ok = await c.post(
+        "/api/auth/invite/redeem",
+        json={
+            "code": code,
+            "username": "good_phone",
+            "password": "InvitePass12",
+            "phone": "138-0013-8000",
+        },
+    )
+    assert ok.status_code == 200, ok.text
+    token = ok.json()["access_token"]
+    assert ok.json()["user"]["phone"] == "13800138000"
+
+    patched = await c.patch(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"phone": "13900139000"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["phone"] == "13900139000"
+
+    still_invalid = await c.patch(
+        "/api/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"phone": "abc"},
+    )
+    assert still_invalid.status_code == 400
+    assert still_invalid.json()["error"]["code"] == "PHONE_INVALID"
 
 
 async def test_invite_multi_use_quota(env) -> None:
@@ -116,7 +173,12 @@ async def test_invite_multi_use_quota(env) -> None:
 
     first = await c.post(
         "/api/auth/invite/redeem",
-        json={"code": code, "username": "multi_one", "password": "InvitePass12"},
+        json={
+            "code": code,
+            "username": "multi_one",
+            "password": "InvitePass12",
+            "phone": "13800138002",
+        },
     )
     assert first.status_code == 200, first.text
 
@@ -126,13 +188,23 @@ async def test_invite_multi_use_quota(env) -> None:
 
     second = await c.post(
         "/api/auth/invite/redeem",
-        json={"code": code, "username": "multi_two", "password": "InvitePass12"},
+        json={
+            "code": code,
+            "username": "multi_two",
+            "password": "InvitePass12",
+            "phone": "13800138003",
+        },
     )
     assert second.status_code == 200, second.text
 
     third = await c.post(
         "/api/auth/invite/redeem",
-        json={"code": code, "username": "multi_three", "password": "InvitePass12"},
+        json={
+            "code": code,
+            "username": "multi_three",
+            "password": "InvitePass12",
+            "phone": "13800138004",
+        },
     )
     assert third.status_code == 409
     assert third.json()["error"]["code"] == "INVITE_USED"

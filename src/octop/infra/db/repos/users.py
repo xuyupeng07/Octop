@@ -56,6 +56,7 @@ class UserRow:
     created_at: int
     locale: str
     email: str | None
+    phone: str | None
     sso_provider_id: int | None
     sso_subject: str | None
     preferences_json: str = "{}"
@@ -94,6 +95,7 @@ class UserRow:
             mfa_locked_until=int(r["mfa_locked_until"] or 0) if "mfa_locked_until" in keys else 0,
             password_version=int(r["password_version"] or 0) if "password_version" in keys else 0,
             email=r["email"] if "email" in keys else None,
+            phone=r["phone"] if "phone" in keys else None,
             sso_provider_id=r["sso_provider_id"] if "sso_provider_id" in keys else None,
             sso_subject=r["sso_subject"] if "sso_subject" in keys else None,
             permissions=_parse_permissions(r["permissions"] if "permissions" in keys else None),
@@ -118,6 +120,7 @@ class UserRepo:
         display_name: str | None = None,
         locale: str = "zh",
         email: str | None = None,
+        phone: str | None = None,
         sso_provider_id: int | None = None,
         sso_subject: str | None = None,
         permissions: builtins.list[str] | None = None,
@@ -128,9 +131,9 @@ class UserRepo:
             return insert_returning_id(
                 conn,
                 "INSERT INTO users(username, password_hash, role, display_name, locale, "
-                "email, sso_provider_id, sso_subject, disabled, created_at, permissions, "
+                "email, phone, sso_provider_id, sso_subject, disabled, created_at, permissions, "
                 "role_name) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
                 (
                     username,
                     password_hash,
@@ -138,6 +141,7 @@ class UserRepo:
                     display_name,
                     locale,
                     email,
+                    phone,
                     sso_provider_id,
                     sso_subject,
                     now_ts(),
@@ -341,6 +345,10 @@ class UserRepo:
     def set_email(self, user_id: int, email: str | None) -> None:
         with self._db.transaction() as conn:
             conn.execute("UPDATE users SET email = ? WHERE id = ?", (email, user_id))
+
+    def set_phone(self, user_id: int, phone: str | None) -> None:
+        with self._db.transaction() as conn:
+            conn.execute("UPDATE users SET phone = ? WHERE id = ?", (phone, user_id))
 
     def set_locale(self, user_id: int, locale: str) -> None:
         with self._db.transaction() as conn:

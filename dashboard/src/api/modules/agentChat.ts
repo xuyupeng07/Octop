@@ -3,6 +3,8 @@ import type { LocalizedText } from "../../utils/localizedText";
 
 export interface ChatWelcomeResponse {
   welcome_message?: LocalizedText;
+  /** Expert-configured opening line; null/empty falls back to i18n copy. */
+  greeting?: string | null;
   quick_prompts?: Array<{
     title: LocalizedText;
     description: LocalizedText;

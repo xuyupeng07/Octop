@@ -1,4 +1,4 @@
-import { renderHook, act } from "@testing-library/react";
+import { renderHook, act, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -10,6 +10,10 @@ import {
   type ChatMessage,
 } from "./chatStore";
 import { EMPTY_CHAT_SESSION_KEY } from "../constants";
+import {
+  octopThreadsApi,
+  type OctopThread,
+} from "../../../api/modules/octopThreads";
 
 const navigateMock = vi.fn();
 
@@ -20,18 +24,36 @@ vi.mock("react-router-dom", async () => {
   return { ...actual, useNavigate: () => navigateMock };
 });
 
-vi.mock("../../../api/modules/octopThreads", () => ({
-  octopThreadsApi: {
-    rebind: vi.fn().mockResolvedValue({}),
-    list: vi.fn().mockResolvedValue([]),
-  },
-}));
+vi.mock("../../../api/modules/octopThreads", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../api/modules/octopThreads")
+  >("../../../api/modules/octopThreads");
+  return {
+    ...actual,
+    octopThreadsApi: {
+      rebind: vi.fn().mockResolvedValue({}),
+      list: vi.fn().mockResolvedValue([]),
+    },
+  };
+});
 
 function wrapper({ children }: { children: ReactNode }) {
   return <MemoryRouter>{children}</MemoryRouter>;
 }
 
 const THREAD = "thr_leaving";
+
+function threadRow(id: string): OctopThread {
+  return {
+    thread_id: id,
+    title: "Latest",
+    channel_type: "dashboard",
+    session_key: id,
+    last_active: 10,
+    created_at: 1,
+    is_active: true,
+  };
+}
 
 function makeMessage(id: string): ChatMessage {
   return { id, role: "user", content: `message ${id}`, timestamp: Date.now() };
@@ -51,8 +73,6 @@ function renderActions() {
         setHasBrowserTool: vi.fn(),
         deleteSession: vi.fn().mockResolvedValue(true),
         clearMessages: vi.fn(),
-        resetNavForAgentSwitch: vi.fn(),
-        markInitialNavDone: vi.fn(),
       }),
     { wrapper },
   );
@@ -93,8 +113,6 @@ describe("handleDeleteSession", () => {
           setHasBrowserTool: vi.fn(),
           deleteSession,
           clearMessages: vi.fn(),
-          resetNavForAgentSwitch: vi.fn(),
-          markInitialNavDone: vi.fn(),
         }),
       { wrapper },
     );
@@ -113,6 +131,8 @@ describe("navigateToAgent", () => {
   afterEach(() => {
     removeSession(THREAD);
     removeSession(EMPTY_CHAT_SESSION_KEY);
+    vi.mocked(octopThreadsApi.list).mockReset().mockResolvedValue([]);
+    vi.mocked(octopThreadsApi.rebind).mockReset().mockResolvedValue({});
     vi.clearAllMocks();
   });
 
@@ -125,7 +145,50 @@ describe("navigateToAgent", () => {
       result.current.navigateToAgent("agent-b");
     });
 
-    expect(getSnapshot(THREAD).messages).toHaveLength(1);
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalled();
+    });
     expect(getSnapshot(EMPTY_CHAT_SESSION_KEY).messages).toHaveLength(0);
+    expect(getSnapshot(THREAD).messages).toHaveLength(1);
+  });
+
+  // The blank `/chat/:agent` view used to paint while the latest thread was
+  // fetched, so the page jumped from the welcome screen into the conversation.
+  it("opens the latest thread with a single navigation", async () => {
+    vi.mocked(octopThreadsApi.list).mockResolvedValue([
+      threadRow("thr_latest"),
+    ]);
+
+    const { result } = renderActions();
+    act(() => {
+      result.current.navigateToAgent("agent-b");
+    });
+
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledTimes(1);
+    });
+    expect(navigateMock).toHaveBeenCalledWith("/chat/agent-b/thr_latest", {
+      replace: true,
+    });
+    expect(vi.mocked(octopThreadsApi.rebind)).toHaveBeenCalledWith(
+      "agent-b",
+      "thr_latest",
+    );
+  });
+
+  it("falls back to the new-chat view when the lookup fails", async () => {
+    vi.mocked(octopThreadsApi.list).mockRejectedValue(new Error("boom"));
+
+    const { result } = renderActions();
+    act(() => {
+      result.current.navigateToAgent("agent-b");
+    });
+
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith("/chat/agent-b", {
+        replace: true,
+      });
+    });
+    expect(navigateMock).toHaveBeenCalledTimes(1);
   });
 });

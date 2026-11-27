@@ -19,14 +19,17 @@ describe("MoreConfigCollapse", () => {
 
     const toggle = screen.getByRole("button", { name: "experts.moreConfig" });
     const content = screen.getByText("experts.defaultModeLabel");
+    const fold = content.closest("[data-open]");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(content.parentElement).toHaveStyle({ display: "none" });
+    expect(fold).toHaveAttribute("data-open", "false");
+    expect(fold).toHaveAttribute("aria-hidden", "true");
     expect(toggle.querySelector("svg")).not.toBeNull();
 
     fireEvent.click(toggle);
 
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(content.parentElement).not.toHaveStyle({ display: "none" });
+    expect(fold).toHaveAttribute("data-open", "true");
+    expect(fold).not.toHaveAttribute("aria-hidden");
     expect(content).toBeVisible();
   });
 });

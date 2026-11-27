@@ -124,6 +124,7 @@ _AGENT_PROFILE_COLUMNS = (
     "skill_package_ids",
     "published_expert_id",
     "welcome_message",
+    "greeting",
     "knowledge_base_ids",
     "mcp_servers",
 )
@@ -1734,6 +1735,13 @@ def _ensure_user_last_login_schema(db: DatabasePool) -> None:
         )
 
 
+def _ensure_user_phone_schema(db: DatabasePool) -> None:
+    """``users.phone`` (v29). Idempotent for legacy/minimal databases."""
+    if not _table_exists(db, "users"):
+        return
+    _ensure_column(db, "users", "phone", "TEXT")
+
+
 def _ensure_user_mfa_schema(db: DatabasePool) -> None:
     """MFA tables + users.mfa_* / password_version columns (v25). Idempotent."""
     if not _table_exists(db, "users"):
@@ -2148,6 +2156,7 @@ def _apply_sqlite_migration(db: DatabasePool, version: int, path: Path) -> None:
     Version 17 adds sticky ``conversation_mode`` and ``pending_plan_path`` on threads.
     Version 18 adds ``user_role`` templates and non-FK role id/name snapshots.
     Version 26 adds invite redemption quotas (``max_uses`` / ``used_count``).
+    Version 29 adds ``users.phone`` for invite registration and profiles.
     """
     if version == 2:
         if _table_exists(db, "cron_jobs"):
@@ -2311,7 +2320,6 @@ _PERSONALIZATION_TAB_PERMISSIONS = (
     "tools",
     "agent_plugins",
     "mbti",
-    "memory",
 )
 _PERSONALIZATION_TAB_PERMISSIONS_FLAG = "granted_personalization_tab_permissions"
 _BRIDGE_PERMISSIONS = ("bridge",)
@@ -2515,6 +2523,26 @@ def run_migrations(db: DatabasePool) -> None:
                 else:
                     conn.execute("UPDATE _schema_version SET version = ?", (version,))
             continue
+        # v28 only adds ``agents.greeting``; legacy/minimal databases may lack
+        # the ``agents`` table, so the idempotent helper is the canonical path.
+        if version == 28:
+            _ensure_agent_profile_columns(db)
+            with db.connect() as conn:
+                if db.dialect == "postgresql":
+                    conn.execute("UPDATE _schema_version SET version = %s", (version,))
+                else:
+                    conn.execute("UPDATE _schema_version SET version = ?", (version,))
+            continue
+        # v29 only adds ``users.phone``; legacy/minimal databases may lack the
+        # ``users`` table, so the idempotent helper is the canonical path.
+        if version == 29:
+            _ensure_user_phone_schema(db)
+            with db.connect() as conn:
+                if db.dialect == "postgresql":
+                    conn.execute("UPDATE _schema_version SET version = %s", (version,))
+                else:
+                    conn.execute("UPDATE _schema_version SET version = ?", (version,))
+            continue
         if db.dialect == "postgresql":
             sql = path.read_text(encoding="utf-8")
             with db.connect() as conn, conn.transaction():
@@ -2562,6 +2590,7 @@ def run_migrations(db: DatabasePool) -> None:
     # Always repair: version may already be 25 while MFA tables, lease
     # columns, or last_login_at were never created.
     _ensure_user_mfa_schema(db)
+    _ensure_user_phone_schema(db)
     _ensure_user_last_login_schema(db)
     _ensure_instance_lease_schema(db)
     _ensure_control_blobs_schema(db)

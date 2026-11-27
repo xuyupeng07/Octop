@@ -306,16 +306,36 @@ class ThreadRepo:
             ).fetchall()
         return map_rows(rows, ThreadRow)
 
-    def list_visible(self, *, agent_id: str, user_id: int, limit: int = 50) -> list[ThreadRow]:
-        """Own threads plus conversations contributed to this shared expert."""
+    def list_visible(
+        self,
+        *,
+        agent_id: str,
+        user_id: int,
+        limit: int = 50,
+        channel_type: str | None = None,
+        exclude_channel_type: str | None = None,
+    ) -> list[ThreadRow]:
+        """Own threads plus conversations contributed to this shared expert.
+
+        ``channel_type`` isolates a dedicated surface (e.g. the company-context
+        AI writer) from the normal chat history; ``exclude_channel_type`` keeps
+        that surface out of the regular list.
+        """
+        clauses = ["agent_id = ?", "(user_id = ? OR contributed = 1)"]
+        params: list[object] = [agent_id, user_id]
+        if channel_type:
+            clauses.append("channel_type = ?")
+            params.append(channel_type)
+        if exclude_channel_type:
+            clauses.append("channel_type != ?")
+            params.append(exclude_channel_type)
+        params.append(limit)
         with self._db.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM threads WHERE agent_id = ? "
-                "AND (user_id = ? OR contributed = 1) "
-                "ORDER BY pinned DESC, "
+                "SELECT * FROM threads WHERE " + " AND ".join(clauses) + " ORDER BY pinned DESC, "
                 "CASE WHEN last_active > 0 THEN last_active ELSE created_at END DESC, "
                 "thread_id DESC LIMIT ?",
-                (agent_id, user_id, limit),
+                tuple(params),
             ).fetchall()
         return map_rows(rows, ThreadRow)
 

@@ -24,6 +24,10 @@ HITL_TOOL_EXCLUDE: frozenset[str] = frozenset(
         "memory_save",
         # Knowledge base
         "search_knowledge",
+        # Company context
+        "company_context_read",
+        "company_context_write",
+        "company_context_delete",
         # Cron
         "cronjob_list",
         "cronjob_get",

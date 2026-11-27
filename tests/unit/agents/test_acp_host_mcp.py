@@ -43,10 +43,11 @@ async def test_cron_list_uses_the_calling_expert() -> None:
     assert "c1" in text
 
 
-def test_memory_stays_off_until_the_expert_enables_it() -> None:
+def test_memory_stays_off_for_every_managed_expert() -> None:
     assert memory_enabled({}) is False
     assert memory_enabled({"memory": {"memory_enabled": False}}) is False
-    assert memory_enabled({"memory": {"memory_enabled": True}}) is True
+    # Structured memory is globally disabled; stored opt-in cannot re-enable it.
+    assert memory_enabled({"memory": {"memory_enabled": True}}) is False
 
 
 @pytest.mark.asyncio
@@ -147,10 +148,11 @@ async def test_managed_turn_adds_cron_memory_and_plugins(monkeypatch: pytest.Mon
     assert isinstance(configurable, dict)
     specs = configurable["acp_mcp_servers"]
     assert isinstance(specs, dict)
-    assert {"octop-files", "octop-cron", "octop-memory", "octop-plugins"} <= set(specs)
+    assert {"octop-files", "octop-cron", "octop-plugins", "octop-company-context"} <= set(specs)
+    assert "octop-memory" not in specs
     assert "/api/internal/mcp/cron?token=" in specs["octop-cron"]["url"]
-    assert "/api/internal/mcp/memory?token=" in specs["octop-memory"]["url"]
     assert "/api/internal/mcp/plugins?token=" in specs["octop-plugins"]["url"]
+    assert "/api/internal/mcp/company-context?token=" in specs["octop-company-context"]["url"]
     note = str(configurable.get("acp_prompt_note") or "")
     assert "cronjob_create" in note
     assert "CronCreate" in note
@@ -183,6 +185,9 @@ async def test_disabled_managed_tools_are_left_off() -> None:
                     "cronjob_delete",
                     "cronjob_run_now",
                     "memory_save",
+                    "company_context_read",
+                    "company_context_write",
+                    "company_context_delete",
                 ],
             }
 
@@ -194,7 +199,8 @@ async def test_disabled_managed_tools_are_left_off() -> None:
     assert isinstance(specs, dict)
     assert "octop-files" not in specs
     assert "octop-cron" not in specs
-    assert "octop-memory" in specs
+    assert "octop-memory" not in specs
+    assert "octop-company-context" not in specs
     note = str(configurable.get("acp_prompt_note") or "")
     assert "send_file_to_user" not in note
     assert "cronjob_create" not in note

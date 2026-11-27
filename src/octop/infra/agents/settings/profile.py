@@ -129,6 +129,12 @@ def welcome_from_row(row: Any) -> str | None:
     return text or None
 
 
+def greeting_from_row(row: Any) -> str | None:
+    """Agent-owned chat welcome greeting; ``None`` falls back to i18n copy."""
+    text = str(getattr(row, "greeting", None) or "").strip()
+    return text or None
+
+
 def overlay_skill_package_ids(cfg: dict[str, Any], row: Any) -> dict[str, Any]:
     """Prefer the column when set; otherwise keep a legacy ``config_json`` list."""
     from_col = parse_id_list_json(getattr(row, "skill_package_ids", None))
@@ -144,6 +150,7 @@ __all__ = [
     "dump_id_list",
     "dumps_config",
     "extract_profile_from_config",
+    "greeting_from_row",
     "id_list_from_row",
     "overlay_skill_package_ids",
     "parse_config_json",

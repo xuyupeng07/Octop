@@ -83,6 +83,11 @@ class InviteRedeemBody(BaseModel):
     password: str = Field(min_length=1, max_length=200)
     display_name: str | None = Field(default=None, max_length=128)
     email: str | None = Field(default=None, max_length=254)
+    phone: str = Field(
+        min_length=1,
+        max_length=32,
+        description="Required mobile phone number (mainland China, 11 digits).",
+    )
 
 
 @admin_router.get("", summary="List user invites")
@@ -174,6 +179,7 @@ async def redeem_invite(
         password=body.password,
         display_name=body.display_name,
         email=body.email,
+        phone=body.phone,
         locale=locale,
     )
     from octop.infra.agents.experts.default_agent import try_bootstrap_default_agent

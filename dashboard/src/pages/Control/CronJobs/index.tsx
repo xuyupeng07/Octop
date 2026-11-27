@@ -16,6 +16,7 @@ import {
 } from "./components";
 import type { CronJobFormValues } from "./useCronJobs";
 import { useCardTableView } from "../../../hooks/useCardTableView";
+import { usePageActivation } from "../../../hooks/usePageActivation";
 import { showConfirmModal } from "../../../utils/confirmModal";
 import { OctopEmptyMascot } from "../../../components/EmptyState";
 import { ResizableTable } from "../../../components/ResizableTable";
@@ -125,8 +126,10 @@ function CronJobsNoAgentState({
 
 function CronJobsPage() {
   const { t } = useTranslation();
-  const { isMobile, viewMode, setViewMode, showCardView } =
-    useCardTableView("table");
+  const { isMobile, viewMode, setViewMode, showCardView } = useCardTableView(
+    "table",
+    "octop:cron:view",
+  );
   const navigate = useNavigate();
   const {
     agents,
@@ -150,6 +153,11 @@ function CronJobsPage() {
     jobToFormValues,
     refetchJobs,
   } = useCronJobs();
+  // Keep-alive keeps this page (and its scroll/selection) mounted; refresh the
+  // list quietly when the user comes back so cron runs are not stale forever.
+  usePageActivation(() => {
+    if (canManageJobs) void refetchJobs(true);
+  });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<CronJobFormValues | null>(null);
   const [form] = Form.useForm<CronJobFormValues>();

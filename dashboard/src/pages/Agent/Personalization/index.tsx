@@ -11,7 +11,10 @@ import {
   Wrench,
 } from "lucide-react";
 import PageShell, { pageShellStyles } from "../../../layouts/PageShell";
-import { MBTI_UI_ENABLED } from "../../../config/features";
+import {
+  AGENT_MEMORY_UI_ENABLED,
+  MBTI_UI_ENABLED,
+} from "../../../config/features";
 import { useAgent } from "../../../context/AgentContext";
 import { useIsMobile } from "../../../hooks/useIsMobile";
 import { usePathTabs } from "../../../hooks/usePathTabs";
@@ -49,9 +52,12 @@ const ALL_PERSONALIZATION_TABS = [
   "channels",
 ] as const satisfies readonly PersonalizationTab[];
 
-const PERSONALIZATION_TABS: readonly PersonalizationTab[] = MBTI_UI_ENABLED
-  ? ALL_PERSONALIZATION_TABS
-  : ALL_PERSONALIZATION_TABS.filter((tab) => tab !== "mbti");
+const PERSONALIZATION_TABS: readonly PersonalizationTab[] =
+  ALL_PERSONALIZATION_TABS.filter(
+    (tab) =>
+      (MBTI_UI_ENABLED || tab !== "mbti") &&
+      (AGENT_MEMORY_UI_ENABLED || tab !== "memory"),
+  );
 
 const TAB_ICONS = {
   skills: Sparkles,
@@ -106,7 +112,9 @@ export default function PersonalizationPage() {
   const pageTitle = `${t("personalization.title")} / ${t(
     `personalization.tabs.${activeTab}`,
   )}`;
-  const showTeams = activeTab === "memory" || activeTab === "channels";
+  const showTeams =
+    activeTab === "channels" ||
+    (AGENT_MEMORY_UI_ENABLED && activeTab === "memory");
   const hideManaged = activeTab === "mbti";
   const expertOnlyBlocked = isTeamAgent(activeAgent) && !showTeams;
   const managedAgent = activeAgent?.kind === "managed";
@@ -254,7 +262,7 @@ export default function PersonalizationPage() {
           </div>
         )}
 
-        {isMounted("memory") && (
+        {AGENT_MEMORY_UI_ENABLED && isMounted("memory") && (
           <div
             className={styles.panel}
             style={{ display: activeTab === "memory" ? "flex" : "none" }}

@@ -59,6 +59,57 @@ describe("dockFilePath", () => {
     ).toBe("generated/a.pptx");
   });
 
+  it("canonicalizes per-viewer workspace paths like the owner home", () => {
+    const viewer = "/Users/wally/.octop/agents/.users/main/4/generated/a.pptx";
+    expect(canonicalizeDockFilePath(viewer, "main")).toBe("generated/a.pptx");
+    expect(canonicalizeDockFilePath(viewer, "MAIN")).toBe("generated/a.pptx");
+    expect(
+      canonicalizeDockFilePath(
+        "C:\\Users\\wally\\.octop\\agents\\.users\\main\\4\\generated\\a.pptx",
+        "main",
+      ),
+    ).toBe("generated/a.pptx");
+    // Another viewer's workspace of the same agent is the same workspace.
+    expect(
+      canonicalizeDockFilePath(
+        "/Users/wally/.octop/agents/.users/main/7/generated/a.pptx",
+        "main",
+      ),
+    ).toBe("generated/a.pptx");
+  });
+
+  it("dedupes a viewer-home artifact against its workspace-relative twin", () => {
+    expect(
+      listDockFilePathsForTree(
+        [
+          {
+            path: "/Users/me/.octop/agents/.users/FBTPFF/4/generated/关于我.md",
+            agentId: "FBTPFF",
+          },
+          { path: "generated/关于我.md", agentId: "FBTPFF" },
+        ],
+        "FBTPFF",
+      ),
+    ).toEqual([
+      {
+        path: "/Users/me/.octop/agents/.users/FBTPFF/4/generated/关于我.md",
+        agentId: "FBTPFF",
+      },
+    ]);
+    expect(
+      buildDockPathTree(
+        [
+          {
+            path: "/Users/me/.octop/agents/.users/FBTPFF/4/generated/关于我.md",
+            agentId: "FBTPFF",
+          },
+          { path: "generated/关于我.md", agentId: "FBTPFF" },
+        ],
+        "FBTPFF",
+      ),
+    ).toHaveLength(1);
+  });
+
   it("dedupes absolute and relative agent paths to one entry", () => {
     expect(
       dedupeDockFilePaths(

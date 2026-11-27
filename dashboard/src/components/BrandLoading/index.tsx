@@ -6,16 +6,15 @@ import OctopSpinner from "../OctopSpinner";
 import styles from "./BrandLoading.module.less";
 
 interface BrandLoadingProps {
-  /** Status line beside the arc. Defaults to the shared loading label. */
+  /** Status line under the lockup. Defaults to the shared loading label. */
   label?: string;
   /** Cover the viewport. Route fallbacks fill their parent instead. */
   viewport?: boolean;
 }
 
 /**
- * Full-page wait: the horizontal lockup above the shared arc and a status
- * line. Same composition as the shell splash and the first-paint boot
- * screen in index.html.
+ * Full-page wait: the brand lockup above the shared loading arc, matching the
+ * first-paint boot page (index.html) and the desktop Early Window splash.
  */
 export default function BrandLoading({ label, viewport }: BrandLoadingProps) {
   const { t } = useTranslation();
@@ -31,11 +30,12 @@ export default function BrandLoading({ label, viewport }: BrandLoadingProps) {
       role="status"
       aria-live="polite"
     >
+      <div className={styles.halo} aria-hidden="true" />
       <div className={styles.stack}>
-        <img className={styles.logo} src={logoSrc} alt="品誉 AI" height={72} />
-        <p className={styles.status}>
+        <img className={styles.logo} src={logoSrc} alt="品誉 AI 专家团" />
+        <p className={styles.loading}>
           <OctopSpinner />
-          <span>{label ?? t("common.loading")}</span>
+          <span>{label ?? t("common.loading", "加载中")}</span>
         </p>
       </div>
     </div>

@@ -3,7 +3,7 @@ import { Button, Dropdown, Input, Spin, Typography } from "antd";
 import {
   ChevronRight,
   History,
-  Plus,
+  MessageSquarePlus,
   Send,
   Server,
   Square,
@@ -21,6 +21,7 @@ import {
   type HitlActionRequest,
 } from "../../../../api/types/hitl";
 import LazyMarkdown from "../../../../components/Markdown/LazyMarkdown";
+import SmoothCollapse from "../../../../components/SmoothCollapse";
 import { useAgent } from "../../../../context/AgentContext";
 import { useAgentThreadChat } from "../../../../hooks/useAgentThreadChat";
 import { findCvmOpsAgent } from "../../../../hooks/useCvmOpsExpert";
@@ -336,13 +337,13 @@ function ToolStepGroup({
           }`}
         />
       </button>
-      {open ? (
+      <SmoothCollapse open={open} unmountOnClose>
         <div className={styles.toolGroupBody}>
           {steps.map((step, index) => (
             <ToolStepRow key={`${step.name ?? "tool"}-${index}`} step={step} />
           ))}
         </div>
-      ) : null}
+      </SmoothCollapse>
     </div>
   );
 }
@@ -509,7 +510,7 @@ export default function CloudAiPanel({
             type="text"
             title="新建对话"
             aria-label="新建对话"
-            icon={<Plus size={14} />}
+            icon={<MessageSquarePlus size={14} />}
             disabled={!agentId || booting}
             onClick={() => void startNewThread()}
           />

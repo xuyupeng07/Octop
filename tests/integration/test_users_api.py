@@ -8,10 +8,28 @@ async def test_create_list_get_delete(env):
     r = await c.post(
         "/api/users",
         headers=auth,
-        json={"username": "alice", "password": "TestPass12", "role": "user"},
+        json={
+            "username": "alice",
+            "password": "TestPass12",
+            "role": "user",
+            "phone": "13800138009",
+        },
     )
     assert r.status_code == 201
+    assert r.json()["phone"] == "13800138009"
     uid = r.json()["id"]
+
+    from octop.infra.company_context.store import CompanyContextStore
+
+    context_files = CompanyContextStore(srv.paths.root, uid).read_all()
+    assert {item.filename for item in context_files} == {
+        "company-profile.md",
+        "company-strategy.md",
+        "company-culture.md",
+        "business-goals.md",
+        "context-rules.md",
+    }
+    assert all(item.content.startswith("# ") for item in context_files)
 
     r = await c.get("/api/users", headers=auth)
     usernames = [u["username"] for u in r.json()]
@@ -20,6 +38,7 @@ async def test_create_list_get_delete(env):
     r = await c.get(f"/api/users/{uid}", headers=auth)
     assert r.json()["username"] == "alice"
     assert r.json()["email"] is None
+    assert r.json()["phone"] == "13800138009"
     assert r.json()["has_password"] is True
     assert r.json()["sso_linked"] is False
     assert r.json()["login_locked"] is False
@@ -32,6 +51,22 @@ async def test_create_list_get_delete(env):
     assert r.status_code == 204
     r = await c.get(f"/api/users/{uid}", headers=auth)
     assert r.status_code == 404
+
+
+async def test_admin_create_user_rejects_invalid_phone(env):
+    c, _srv, auth = env
+    r = await c.post(
+        "/api/users",
+        headers=auth,
+        json={
+            "username": "badphone",
+            "password": "TestPass12",
+            "role": "user",
+            "phone": "12345",
+        },
+    )
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "PHONE_INVALID"
 
 
 async def test_admin_can_save_own_account_with_empty_permissions(env):

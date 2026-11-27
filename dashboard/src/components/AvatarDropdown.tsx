@@ -28,8 +28,10 @@ import {
   KeyRound,
   ShieldCheck,
   SlidersHorizontal,
+  Phone,
   Compass,
   Activity,
+  LayoutTemplate,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -41,15 +43,15 @@ import { clearAuthToken } from "../api/request";
 import { isDesktopShell } from "../utils/desktopBridge";
 import { applyGuestLocale, applyUserLocale } from "../utils/locale";
 import { apiErrorMessage } from "../utils/apiError";
+import { isValidPhone, normalizePhone } from "../utils/phone";
 import { isSsoPopupMessage, openSsoPopup } from "../utils/ssoPopup";
 import { useUserRole } from "../hooks/useUserRole";
 import { useIsMobile } from "../hooks/useIsMobile";
 import AppVersionBadge from "./AppVersionBadge";
 import ThemeSwitcher from "./ThemeSwitcher";
+import LayoutModeSwitcher from "./LayoutModeSwitcher";
 import PaletteSwitcher from "./PaletteSwitcher";
 import type { OctopUser } from "../api/modules/auth";
-import { useLayoutMode } from "../context/LayoutModeContext";
-import type { LayoutMode } from "../layouts/layoutModeStorage";
 import { UPDATE_UI_ENABLED } from "../config/features";
 import { userCan, navAllowed } from "../utils/permissions";
 import feishuIcon from "../assets/channels/feishu.svg";
@@ -108,7 +110,6 @@ export default function AvatarDropdown({
   const navigate = useNavigate();
   const role = useUserRole();
   const isMobile = useIsMobile();
-  const { layoutMode, setLayoutMode } = useLayoutMode();
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [securityOpen, setSecurityOpen] = useState(false);
@@ -117,7 +118,10 @@ export default function AvatarDropdown({
     { kind: string; display_name: string; enabled: boolean }[]
   >([]);
   const [ssoBindingKind, setSsoBindingKind] = useState<string | null>(null);
-  const [profileForm] = Form.useForm<{ display_name: string }>();
+  const [profileForm] = Form.useForm<{
+    display_name: string;
+    phone: string;
+  }>();
 
   const handleLogout = useCallback(async () => {
     setMenuOpen(false);
@@ -130,11 +134,15 @@ export default function AvatarDropdown({
     navigate("/login", { replace: true });
   }, [navigate, user?.username]);
 
-  const handleSaveProfile = async (values: { display_name: string }) => {
+  const handleSaveProfile = async (values: {
+    display_name: string;
+    phone: string;
+  }) => {
     setSaving(true);
     try {
       const updated = await authApi.updateProfile(
         values.display_name?.trim() || null,
+        values.phone?.trim() ? normalizePhone(values.phone) : null,
       );
       onUserChange?.(updated);
       message.success(t("account.savedSuccess"));
@@ -238,7 +246,10 @@ export default function AvatarDropdown({
   const openSettings = () => {
     setMenuOpen(false);
     onBeforeOpenSettings?.();
-    profileForm.setFieldsValue({ display_name: user?.display_name || "" });
+    profileForm.setFieldsValue({
+      display_name: user?.display_name || "",
+      phone: user?.phone || "",
+    });
     deferOpen(() => setSettingsOpen(true));
   };
 
@@ -349,6 +360,16 @@ export default function AvatarDropdown({
           <span>{t("account.appearance")}</span>
         </div>
         <ThemeSwitcher compact />
+      </div>
+
+      <div className={styles.menuItemRow}>
+        <div className={styles.menuItemLabel}>
+          <LayoutTemplate size={16} strokeWidth={1.8} />
+          <span title={t("account.layoutModeHint")}>
+            {t("account.layoutMode")}
+          </span>
+        </div>
+        <LayoutModeSwitcher />
       </div>
 
       {onOpenOnboarding ? (
@@ -555,12 +576,14 @@ export default function AvatarDropdown({
           onFinish={handleSaveProfile}
           layout="vertical"
           requiredMark={false}
-          initialValues={{ display_name: user?.display_name || "" }}
+          initialValues={{
+            display_name: user?.display_name || "",
+            phone: user?.phone || "",
+          }}
           className={styles.settingsForm}
         >
           <Form.Item
             name="display_name"
-            style={{ marginBottom: 0 }}
             rules={[
               {
                 max: 64,
@@ -573,29 +596,28 @@ export default function AvatarDropdown({
               maxLength={64}
             />
           </Form.Item>
+          <Form.Item
+            name="phone"
+            label={t("account.phone")}
+            extra={t("account.phoneHint")}
+            style={{ marginBottom: 0 }}
+            rules={[
+              {
+                validator(_, value: string) {
+                  if (!value || isValidPhone(value)) return Promise.resolve();
+                  return Promise.reject(new Error(t("account.phoneInvalid")));
+                },
+              },
+            ]}
+          >
+            <Input
+              prefix={<Phone size={16} />}
+              type="tel"
+              autoComplete="tel"
+              maxLength={20}
+            />
+          </Form.Item>
         </Form>
-      </section>
-
-      <Divider className={styles.settingsDivider} />
-
-      <section className={styles.settingsSection}>
-        <div className={styles.settingsSectionHead}>
-          <h3 className={styles.settingsSectionTitle}>
-            {t("account.layoutMode")}
-          </h3>
-          <p className={styles.settingsSectionDesc}>
-            {t("account.layoutModeHint")}
-          </p>
-        </div>
-        <Segmented
-          block
-          value={layoutMode}
-          options={[
-            { label: t("account.layoutClassic"), value: "classic" },
-            { label: t("account.layoutMinimal"), value: "minimal" },
-          ]}
-          onChange={(val) => setLayoutMode(val as LayoutMode)}
-        />
       </section>
 
       <Divider className={styles.settingsDivider} />

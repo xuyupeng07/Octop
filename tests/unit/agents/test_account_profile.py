@@ -62,13 +62,16 @@ async def test_account_profile_wins_on_projection(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_thread_memory_refresh_replaces_snapshot(tmp_path: Path) -> None:
+async def test_thread_memory_refresh_excludes_personal_memory_documents(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
     from octop.infra.agents.manager import AgentManager
 
     workspace = _workspace(tmp_path / "agent")
+    await workspace.awrite_text("AGENTS.md", "agent rules", force=True)
+    await workspace.awrite_text("SOUL.md", "persona", force=True)
     await workspace.awrite_text("USER.md", "new profile", force=True)
+    await workspace.awrite_text("MEMORY.md", "old memory", force=True)
     updates: list[dict[str, object]] = []
 
     async def update_state(_config, values):
@@ -83,4 +86,8 @@ async def test_thread_memory_refresh_replaces_snapshot(tmp_path: Path) -> None:
 
     await AgentManager._refresh_thread_memory(manager, "a1", "t1")
     assert updates
-    assert any(value == "new profile" for value in updates[0]["memory_contents"].values())
+    contents = updates[0]["memory_contents"]
+    assert "agent rules" in contents.values()
+    assert "persona" in contents.values()
+    assert "new profile" not in contents.values()
+    assert "old memory" not in contents.values()

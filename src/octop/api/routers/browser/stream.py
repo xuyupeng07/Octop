@@ -6,7 +6,7 @@ and ``useBrowserSessionState`` (listen-only status):
 Client → Server::
 
   {"type": "start", "url": "", "width": 1280, "height": 800,
-   "reuse_session": true, "session_id": "<profile>"}
+   "reuse_session": true, "session_id": "<profile>", "home_url": "https://..."}
   {"type": "navigate", "url": "https://..."}
   {"type": "click", "x": 100, "y": 200}
   {"type": "mousedown", "x": 100, "y": 200, "button": "left", "buttons": 1}
@@ -55,6 +55,29 @@ router = APIRouter()
 
 _FRAME_INTERVAL_S = 1 / 12
 _SESSION_INTERVAL_S = 1.0
+
+# Where a freshly attached screencast goes when the reused session's active
+# tab is still blank. Kept in sync with the dashboard copy
+# (``dashboard/src/config/browser.ts``).
+_DEFAULT_HOME_URL = "https://www.pinyu88.com/"
+_BLANK_PAGE_URLS = {"", "about:blank"}
+
+
+async def _resolve_start_url(sess: Any, start_msg: dict[str, Any]) -> str:
+    """URL the screencast should navigate to on ``start`` ("" = leave as-is).
+
+    An explicit ``url`` always wins. Without one we only rescue a still-blank
+    tab: re-attaching to a live session must never hijack the page the user
+    already has open, but the viewport should not stay on the black
+    ``about:blank`` screen either.
+    """
+    start_url = _normalize_nav_url(str(start_msg.get("url") or ""))
+    if start_url:
+        return start_url
+    current_url = (await harness_page_url(sess)).strip().lower()
+    if current_url not in _BLANK_PAGE_URLS:
+        return ""
+    return _normalize_nav_url(str(start_msg.get("home_url") or _DEFAULT_HOME_URL))
 
 
 def _normalize_nav_url(raw: str) -> str:
@@ -367,7 +390,10 @@ async def _handle_client_event(sess: Any, msg: dict[str, Any]) -> None:
         if tab_id is not None:
             await sess.close_tab(str(tab_id))
     elif t == "tab_new":
-        await sess.new_tab()
+        # The dashboard sends the home URL so a new tab never lands on the
+        # black ``about:blank`` screen.
+        tab_url = _normalize_nav_url(str(msg.get("url") or ""))
+        await sess.new_tab(tab_url or None)
     elif t == "resize":
         w = int(msg.get("width") or 0)
         h = int(msg.get("height") or 0)
@@ -465,7 +491,7 @@ async def run_browser_stream_session(
             sess = await resolve_harness_session(profile)
             assert sess is not None  # create=True always returns or raises
 
-            start_url = _normalize_nav_url(str(start_msg.get("url") or ""))
+            start_url = await _resolve_start_url(sess, start_msg)
             if start_url and start_url not in {"about:blank"}:
                 try:
                     await sess.navigate(start_url)

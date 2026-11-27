@@ -5,6 +5,7 @@ import { beforeEach, vi } from "vitest";
 
 vi.mock("../../../config/features", () => ({
   MBTI_UI_ENABLED: false,
+  AGENT_MEMORY_UI_ENABLED: false,
   UPDATE_UI_ENABLED: false,
   CLOUD_COLLAB_UI_ENABLED: true,
   MANAGED_EXPERT_UI_ENABLED: true,
@@ -97,8 +98,7 @@ describe("MinimalAgentSessionNav nav scopes", () => {
     vi.spyOn(octopThreadsApi, "list").mockResolvedValue([]);
   });
 
-  it("filters the same expert, team, and cloud tabs", async () => {
-    const user = userEvent.setup();
+  it("lists experts and teams together without scope tabs", () => {
     render(
       <MemoryRouter>
         <MinimalAgentSessionNav
@@ -117,19 +117,16 @@ describe("MinimalAgentSessionNav nav scopes", () => {
       </MemoryRouter>,
     );
 
+    expect(screen.getByText("专家分组")).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.getByText("本地专家")).toBeInTheDocument();
+    expect(screen.getByText("本地团队")).toBeInTheDocument();
     expect(screen.getByText("云端专家")).toBeInTheDocument();
+    expect(screen.getByText("云端团队")).toBeInTheDocument();
     expect(screen.queryByText("对端实验室")).not.toBeInTheDocument();
     expect(
       screen.getByLabelText("chat.remoteExpert.banner"),
     ).toBeInTheDocument();
-    expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "云端" }));
-    expect(screen.getByText("云端专家")).toBeInTheDocument();
-    expect(screen.getByText("云端团队")).toBeInTheDocument();
-    expect(screen.queryByText("本地专家")).not.toBeInTheDocument();
-    expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
   });
 });
 
@@ -181,8 +178,9 @@ describe("SessionList nav scopes", () => {
     );
 
     expect(screen.getByTitle("chat.expertPin")).toBeInTheDocument();
-    expect(screen.queryByText("共享专家")).not.toBeInTheDocument();
-    expect(screen.queryByText("闲置专家")).not.toBeInTheDocument();
+    // SmoothCollapse keeps stateful bodies mounted but inert while closed.
+    expect(screen.getByText("共享专家").closest("[inert]")).not.toBeNull();
+    expect(screen.getByText("闲置专家").closest("[inert]")).not.toBeNull();
 
     await user.click(
       screen.getByRole("button", { name: "chat.expertListHidden" }),
@@ -231,7 +229,7 @@ describe("SessionList nav scopes", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.queryByText("闲置专家")).not.toBeInTheDocument();
+    expect(screen.getByText("闲置专家").closest("[inert]")).not.toBeNull();
     const toggle = screen.getByRole("button", {
       name: "chat.expertListHidden",
     });
@@ -251,75 +249,18 @@ describe("SessionList nav scopes", () => {
     ).toBeTruthy();
   });
 
-  it("filters experts, teams, and cloud under the search box", async () => {
-    const user = userEvent.setup();
+  it("shows experts and teams in one grouped rail", () => {
     renderList();
 
-    expect(screen.getByRole("tab", { name: "专家" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.getByText("专家分组")).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.getByText("本地专家")).toBeInTheDocument();
+    expect(screen.getByText("本地团队")).toBeInTheDocument();
     expect(screen.getByText("云端专家")).toBeInTheDocument();
+    expect(screen.getByText("云端团队")).toBeInTheDocument();
     expect(screen.queryByText("对端实验室")).not.toBeInTheDocument();
     expect(
       screen.getByLabelText("chat.remoteExpert.banner"),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
-    expect(screen.queryByText("云端团队")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "团队" }));
-    expect(screen.getByText("本地团队")).toBeInTheDocument();
-    expect(screen.getByText("云端团队")).toBeInTheDocument();
-    expect(screen.queryByText("本地专家")).not.toBeInTheDocument();
-    expect(screen.queryByText("云端专家")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "云端" }));
-    expect(screen.getByText("云端专家")).toBeInTheDocument();
-    expect(screen.getByText("云端团队")).toBeInTheDocument();
-    expect(screen.queryByText("本地专家")).not.toBeInTheDocument();
-    expect(screen.queryByText("本地团队")).not.toBeInTheDocument();
-  });
-
-  it("opens a drawer for an empty team or cloud tab", async () => {
-    const user = userEvent.setup();
-    render(
-      <MemoryRouter initialEntries={["/chat"]}>
-        <SessionList
-          agents={[agent({ agent_id: "local-expert", name: "本地专家" })]}
-          sessions={[]}
-          activeId={null}
-          activeAgentId="local-expert"
-          hasMore={false}
-          loadingMore={false}
-          onLoadMore={() => undefined}
-          onFetchAllSessions={() => undefined}
-          onSelect={() => undefined}
-          onAgentSelect={() => undefined}
-          onNewChat={() => undefined}
-          onDelete={() => undefined}
-          onRename={() => undefined}
-          onPin={() => undefined}
-          onFork={() => undefined}
-        />
-      </MemoryRouter>,
-    );
-
-    await user.click(screen.getByRole("tab", { name: "团队" }));
-    expect(screen.getByText("还没有团队")).toBeInTheDocument();
-    expect(
-      screen.getByText("把几个专家组成团队，一起处理同一件事。"),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "创建第一个团队" }));
-    expect(
-      screen.getByRole("dialog", { name: "team-drawer" }),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "云端" }));
-    expect(screen.getByText("还没有云端协同")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "添加云端" }));
-    expect(
-      screen.getByRole("dialog", { name: "cloud-drawer" }),
     ).toBeInTheDocument();
   });
 });

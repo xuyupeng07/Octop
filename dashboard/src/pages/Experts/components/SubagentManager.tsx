@@ -9,7 +9,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { Alert, App, Empty, Form, Input, Spin, Tabs } from "antd";
+import { Alert, App, Empty, Form, Spin, Tabs } from "antd";
 
 import type { LucideIcon } from "lucide-react";
 import {
@@ -33,7 +33,6 @@ import {
   PenTool,
   Plus,
   RefreshCw,
-  Search,
   ShieldCheck,
   Sparkles,
   Target,
@@ -43,6 +42,7 @@ import {
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import TabLabel from "../../../components/TabLabel";
+import SearchField from "../../../components/SearchField";
 import {
   installSubagent,
   listAgentSubagents,
@@ -624,12 +624,11 @@ export default function SubagentManager({
         )}
 
         <div className={styles.catalogToolbar}>
-          <Input
-            allowClear
-            prefix={<Search size={14} />}
+          <SearchField
+            clearable
             placeholder={t("subagents.searchPlaceholder")}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
             className={styles.catalogSearch}
           />
           {activeTab === INSTALLED_TAB ? (

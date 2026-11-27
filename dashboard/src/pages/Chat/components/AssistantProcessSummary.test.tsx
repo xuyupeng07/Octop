@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AssistantTurnSplit } from "../utils/messageContent";
 import type { ChatMessage } from "../hooks/useChat";
@@ -22,6 +22,23 @@ function thinkingSplit(content = "Thinking content"): AssistantTurnSplit {
     thinkings: [item],
     processSteps: [{ kind: "thinking", item }],
     answerMessage: null,
+  };
+}
+
+/** Same turn with the reply's first visible text landed. */
+function withAnswer(
+  split: AssistantTurnSplit,
+  content: string,
+): AssistantTurnSplit {
+  return {
+    ...split,
+    answerMessage: {
+      id: "answer",
+      role: "assistant",
+      content,
+      status: "streaming",
+      timestamp: Date.now(),
+    },
   };
 }
 
@@ -65,14 +82,50 @@ function TitleBar({ isTeam = false }: { isTeam?: boolean }) {
 describe("thinking display preference", () => {
   beforeEach(() => window.localStorage.clear());
 
-  it("collapses thinking by default while streaming and on completion", () => {
+  it("expands the process fold by default while streaming", () => {
+    render(<AssistantProcessSummary split={thinkingSplit()} isStreaming />);
+    expect(screen.getByTestId("process-summary-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByText("Thinking content")).toBeInTheDocument();
+  });
+
+  it("folds the process as soon as the reply's first character lands", async () => {
     const split = thinkingSplit();
     const { rerender } = render(
       <AssistantProcessSummary split={split} isStreaming />,
     );
-    expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
-    rerender(<AssistantProcessSummary split={split} isStreaming={false} />);
-    expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
+    const toggle = screen.getByTestId("process-summary-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    // Still streaming: the first visible answer character is enough to fold.
+    rerender(
+      <AssistantProcessSummary split={withAnswer(split, "共")} isStreaming />,
+    );
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => {
+      expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
+    });
+  });
+
+  it("keeps a fold the user reopens mid-stream open", () => {
+    const split = withAnswer(thinkingSplit(), "共");
+    const { rerender } = render(
+      <AssistantProcessSummary split={split} isStreaming />,
+    );
+    const toggle = screen.getByTestId("process-summary-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    rerender(
+      <AssistantProcessSummary
+        split={withAnswer(split, "共有 47 条")}
+        isStreaming
+      />,
+    );
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
   });
 
   it("collapses by default while streaming in team chats", () => {
@@ -86,7 +139,7 @@ describe("thinking display preference", () => {
     );
   });
 
-  it("auto-collapses a thinking burst once it stops streaming", () => {
+  it("auto-collapses a thinking burst once it stops streaming", async () => {
     window.localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "false");
     const liveItem = {
       messageId: "thinking",
@@ -113,7 +166,9 @@ describe("thinking display preference", () => {
       answerMessage: null,
     };
     rerender(<AssistantProcessSummary split={settled} isStreaming />);
-    expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
+    });
 
     // The folded row stays readable and can be reopened.
     fireEvent.click(screen.getByRole("button", { name: "思考" }));
@@ -174,6 +229,64 @@ describe("thinking display preference", () => {
     expect(screen.getByText(/执行中|Working/)).toBeInTheDocument();
   });
 
+  it("follows the newest process row inside the capped fold while streaming", () => {
+    window.localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "false");
+    const { rerender } = render(
+      <AssistantProcessSummary split={thinkingSplit()} isStreaming />,
+    );
+    const body = screen.getByTestId("process-summary-body");
+    // jsdom does no layout; pretend the fold overflows its capped box.
+    Object.defineProperty(body, "clientHeight", {
+      configurable: true,
+      value: 200,
+    });
+    Object.defineProperty(body, "scrollHeight", {
+      configurable: true,
+      value: 600,
+    });
+
+    rerender(
+      <AssistantProcessSummary
+        split={thinkingSplit("More thinking")}
+        isStreaming
+      />,
+    );
+    expect(body.scrollTop).toBe(600);
+
+    // A user reading an earlier row must keep their place as events arrive.
+    body.scrollTop = 100;
+    fireEvent.scroll(body);
+    rerender(
+      <AssistantProcessSummary
+        split={thinkingSplit("Even more")}
+        isStreaming
+      />,
+    );
+    expect(body.scrollTop).toBe(100);
+  });
+
+  it("does not jump a reopened fold to the bottom once the turn settles", () => {
+    window.localStorage.setItem(COLLAPSE_THINKING_SOLO_KEY, "false");
+    const { rerender } = render(
+      <AssistantProcessSummary split={thinkingSplit()} isStreaming />,
+    );
+    rerender(<AssistantProcessSummary split={thinkingSplit()} />);
+    // Finished turns fold themselves; reopening is a deliberate read of history.
+    fireEvent.click(screen.getByRole("button"));
+    const body = screen.getByTestId("process-summary-body");
+    Object.defineProperty(body, "clientHeight", {
+      configurable: true,
+      value: 200,
+    });
+    Object.defineProperty(body, "scrollHeight", {
+      configurable: true,
+      value: 600,
+    });
+
+    rerender(<AssistantProcessSummary split={thinkingSplit("More")} />);
+    expect(body.scrollTop).toBe(0);
+  });
+
   it("shows done and the turn duration instead of a call tally", () => {
     const message: ChatMessage = {
       id: "tool-done",
@@ -210,18 +323,21 @@ describe("thinking display preference", () => {
         <AssistantProcessSummary split={thinkingSplit()} isStreaming />
       </>,
     );
+    expect(screen.getByText("Thinking content")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "更多" }));
     const preference = await screen.findByRole("switch", {
       name: "chat.collapseThinking",
     });
-    expect(preference).toBeChecked();
+    expect(preference).not.toBeChecked();
     fireEvent.click(
       screen.getByRole("menuitem", { name: /chat.collapseThinking/ }),
     );
     expect(window.localStorage.getItem(COLLAPSE_THINKING_SOLO_KEY)).toBe(
-      "false",
+      "true",
     );
-    expect(screen.getByText("Thinking content")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
+    });
     unmount();
     render(
       <>
@@ -229,11 +345,11 @@ describe("thinking display preference", () => {
         <AssistantProcessSummary split={thinkingSplit()} isStreaming />
       </>,
     );
-    expect(screen.getByText("Thinking content")).toBeInTheDocument();
+    expect(screen.queryByText("Thinking content")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "更多" }));
     expect(
       await screen.findByRole("switch", { name: "chat.collapseThinking" }),
-    ).not.toBeChecked();
+    ).toBeChecked();
   });
 
   it("defaults team menu switch on and stores team preference separately", async () => {

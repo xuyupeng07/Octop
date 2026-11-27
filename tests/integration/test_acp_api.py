@@ -5,8 +5,14 @@ from __future__ import annotations
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _enable_agent_collab(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Agent collaboration ships hidden by default; this module exercises its API."""
+    monkeypatch.setenv("OCTOP_ENABLE_AGENT_COLLAB", "1")
+
+
 @pytest.fixture
-async def env(env_acp_agent):
+async def env(_enable_agent_collab, env_acp_agent):
     yield env_acp_agent
 
 

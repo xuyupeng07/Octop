@@ -218,7 +218,7 @@ export function SkillCard({
 
   return (
     <div
-      className={styles.skillCard}
+      className={cx(styles.skillCard, selected && styles.skillCardSelected)}
       onClick={onClick}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}

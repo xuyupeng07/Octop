@@ -33,20 +33,11 @@
      thinking/tool rows grow and causes visible up/down jitter. */
   overflow-anchor: none;
 
-  /* Custom scrollbar for visual polish */
   &::-webkit-scrollbar {
     width: 6px;
   }
   &::-webkit-scrollbar-track {
     background: transparent;
-  }
-  &::-webkit-scrollbar-thumb {
-    background: var(--fn-border-primary);
-    border-radius: 3px;
-
-    &:hover {
-      background: var(--fn-text-quaternary);
-    }
   }
 }
 
@@ -456,10 +447,11 @@
   opacity: 0.92;
 }
 
+/* Assistant replies are plain text in the composer column — no bubble. */
 .assistantText {
-  background: rgba(15, 23, 42, 0.025);
-  padding: 10px 14px;
-  border-radius: 14px;
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
   border: none;
   font-size: 15px;
   line-height: 1.7;
@@ -504,7 +496,7 @@
 .assistantText.groupFirst,
 .assistantText.groupMiddle,
 .assistantText.groupLast {
-  padding: 2px 0;
+  padding: 0;
 }
 
 /* Streaming cursor */
@@ -966,10 +958,11 @@
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: 8px 12px;
+  /* Align the fold with the flat answer text (both start at the column edge). */
+  padding: 8px 0;
   border-radius: 10px;
   border: none;
-  /* No card: the answer bubble is the only surface in a turn. */
+  /* No card: the answer itself is plain text, not a surface. */
   background: transparent;
 }
 
@@ -996,8 +989,8 @@
   }
 
   .processSummary {
-    /* Match .assistantText inline padding so the fold lines up with the card. */
-    padding-inline: 14px;
+    /* Flat answer text starts at the column edge; the fold does the same. */
+    padding-inline: 0;
   }
 }
 
@@ -1290,7 +1283,7 @@
     color 0.15s ease;
 }
 
-.fileChangeList {
+.fileChangeBlock {
   justify-self: start;
   display: flex;
   flex-direction: column;
@@ -1298,9 +1291,68 @@
   gap: 6px;
   width: fit-content;
   max-width: 100%;
-  margin: 6px 0 0;
+  margin-top: 6px;
+}
+
+.fileChangeHeader {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+}
+
+.fileChangeHeaderBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fn-color-brand);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.fileChangeList {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.fileChangeItem {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+}
+
+.fileChangeDownload {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--fn-color-brand);
+    background: color-mix(in srgb, var(--fn-color-brand) 8%, transparent);
+  }
 }
 
 .fileChangeRow {
@@ -1426,6 +1478,12 @@
   flex-direction: column;
   gap: 2px;
   color: var(--chat-process-ink, var(--fn-text-secondary));
+  /* A long turn can produce dozens of tool rows. Cap the fold and scroll it
+     in place, so the transcript stays readable and the answer below is never
+     pushed off-screen. The overlay thumb in utils/scrollIndicator.ts is the
+     scrollbar; no native bar reserves gutter width. */
+  max-height: min(45vh, 420px);
+  overflow-y: auto;
 }
 
 .processThinkingBlock {
@@ -1576,7 +1634,7 @@
 /* ---------- Message timestamp & usage ---------- */
 .msgTime {
   font-size: 10px;
-  color: var(--fn-text-quaternary);
+  color: var(--fn-text-tertiary);
   margin-top: 0;
   padding: 0;
   user-select: none;
@@ -1597,12 +1655,12 @@
   flex-wrap: wrap;
   margin-top: 6px;
   padding: 0 4px;
-  opacity: 0.5;
+  opacity: 0.9;
   font-size: 10px;
   transition: opacity 0.2s;
 
   .messageBubble:hover & {
-    opacity: 0.9;
+    opacity: 1;
   }
 }
 
@@ -1611,9 +1669,87 @@
   flex-wrap: nowrap;
 }
 
+/* Assistant reply toolbar: quiet icon buttons, then elapsed time + timestamp. */
+.assistantMsgActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  /* Cancel .msgMetaRow's 4px inset so the first icon lines up with the text. */
+  margin-inline-start: -4px;
+
+  .msgActionBtn,
+  .msgCopyBtn {
+    width: 30px;
+    height: 30px;
+    margin-left: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fn-text-secondary);
+    opacity: 1;
+
+    &:hover:not(:disabled) {
+      color: var(--fn-text-primary);
+      background: var(--fn-bg-hover);
+    }
+  }
+
+  /* Keep a selected vote tinted, including while hovered. */
+  .msgActionBtnActive,
+  .msgActionBtnActive:hover {
+    color: var(--fn-color-brand) !important;
+    background: color-mix(
+      in srgb,
+      var(--fn-color-brand) 12%,
+      transparent
+    ) !important;
+  }
+
+  .msgActionBtnDanger,
+  .msgActionBtnDanger:hover {
+    color: var(--fn-color-danger) !important;
+    background: color-mix(
+      in srgb,
+      var(--fn-color-danger) 10%,
+      transparent
+    ) !important;
+  }
+
+  @media (max-width: 767px) {
+    gap: 0;
+
+    .msgActionBtn,
+    .msgCopyBtn {
+      width: 32px;
+      height: 32px;
+    }
+  }
+}
+
+.assistantMsgMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--fn-text-tertiary);
+  user-select: none;
+
+  .msgTime {
+    margin-top: 0;
+  }
+
+  @media (min-width: 768px) {
+    &,
+    .msgTime,
+    .msgUsage {
+      font-size: 11px;
+    }
+  }
+}
+
 .msgUsage {
   font-size: 10px;
-  color: var(--fn-text-quaternary);
+  color: var(--fn-text-tertiary);
   user-select: none;
 }
 

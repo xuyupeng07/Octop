@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from octop.infra.agents.settings.memory_switch import AGENT_MEMORY_ENABLED
 from octop.infra.errors import ErrorCode, OctopError
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ def apply_managed_backend(config: dict[str, Any]) -> None:
 
 
 def pin_managed_runtime(config: dict[str, Any], *, previous: dict[str, Any] | None = None) -> None:
-    """Drop expert-only runtime knobs. Memory stays off unless this expert enables it."""
+    """Drop expert-only runtime knobs. Managed experts never run structured memory."""
     config.pop("conversation_mode", None)
     memory = config.get("memory")
     if isinstance(memory, dict):
@@ -48,9 +49,18 @@ def pin_managed_runtime(config: dict[str, Any], *, previous: dict[str, Any] | No
     else:
         prior = (previous or {}).get("memory")
         section = dict(prior) if isinstance(prior, dict) else {}
-    section.setdefault("memory_enabled", False)
-    section.setdefault("memory_capture_enabled", False)
-    section.setdefault("memory_recall_inject_enabled", False)
+    if not AGENT_MEMORY_ENABLED:
+        for key in (
+            "memory_enabled",
+            "memory_capture_enabled",
+            "memory_recall_inject_enabled",
+            "memory_extract_on_session_end",
+        ):
+            section[key] = False
+    else:
+        section.setdefault("memory_enabled", False)
+        section.setdefault("memory_capture_enabled", False)
+        section.setdefault("memory_recall_inject_enabled", False)
     config["memory"] = section
 
 

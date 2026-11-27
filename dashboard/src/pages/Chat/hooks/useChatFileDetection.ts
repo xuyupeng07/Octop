@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { isDeliverablePath } from "../../../utils/artifactLinks";
 import {
   collectToolMediaFromToolData,
   workspacePathFromAccessUrl,
@@ -72,51 +73,12 @@ function pathFromStructuredArgs(raw: unknown): string {
   return "";
 }
 
-/**
- * Scan free text (tool ``output``, non-JSON arguments) for a path. Prefers
- * the on-disk workspace absolute path the harness reports, then any
- * file-name-ish token.
- */
-function pathFromText(text: string): string {
-  if (!text) return "";
-  // Prefer full absolute path ending at ``/.octop/agents/…`` (keep ``/home/…``).
-  const absMatch = text.match(/(?:\/[\w.-]+)*\/\.octop\/agents\/[^\s"'<>]+/i);
-  if (absMatch) return absMatch[0];
-  const outbound = text.match(
-    /(?:^|[\s"'`])((?:outbound|inbound)\/[^\s"'<>]+)/i,
-  );
-  if (outbound) return outbound[1];
-  const relMatch = text.match(
-    /(?:^|\s)((?:generated|outbound|inbound)\/[^\s"'<>]+)/i,
-  );
-  if (relMatch) return relMatch[1];
-  const fileMatch = text.match(
-    /(?:^|\s)([^\s"'<>]+\/[^\s"'<>]+\.[A-Za-z][A-Za-z0-9._+-]{0,11})(?=\s|$)/,
-  );
-  if (fileMatch && isDockListablePath(fileMatch[1])) return fileMatch[1];
-  return "";
-}
-
 function extractWriteToolPath(message: ChatMessage): string | null {
   const name = message.toolData?.name ?? "";
   if (!isWriteToolName(name)) return null;
-
-  const fromArgs = pathFromStructuredArgs(message.toolData?.arguments);
-  if (fromArgs) return fromArgs;
-
-  const fallbacks = [
-    message.toolData?.arguments,
-    message.toolData?.output,
-    message.content,
-  ].filter(
-    (value): value is string =>
-      typeof value === "string" && value.trim().length > 0,
-  );
-  for (const raw of fallbacks) {
-    const found = pathFromText(raw);
-    if (found) return found;
-  }
-  return null;
+  // Structured arguments only.  Tool output may mention unrelated paths
+  // (for example ``ls`` listing an avatar) and must not become a file tab.
+  return pathFromStructuredArgs(message.toolData?.arguments) || null;
 }
 
 function addPath(
@@ -124,10 +86,13 @@ function addPath(
   path: string | null,
   agentId?: string | null,
 ) {
-  const key = path ? canonicalizeDockFilePath(path, agentId) : "";
-  if (!key || !isDockListablePath(key)) return;
+  if (!path) return;
+  const key = canonicalizeDockFilePath(path, agentId);
+  // Harness state (``.octop/**``, persona files) is never a user deliverable:
+  // shared viewers cannot even read it through the workspace API.
+  if (!key || !isDockListablePath(key) || !isDeliverablePath(path)) return;
   // Keep the original (richer) path for folder display; dedupe collapses later.
-  paths.push(normalizeDockFilePath(path!) || key);
+  paths.push(normalizeDockFilePath(path) || key);
 }
 
 /**

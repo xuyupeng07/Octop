@@ -5,6 +5,7 @@ import PageShell from "../../../layouts/PageShell";
 import { usePathTabs } from "../../../hooks/usePathTabs";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
 import { userCan } from "../../../utils/permissions";
+import { CLOUD_HOSTS_UI_ENABLED } from "../../../config/features";
 import TerminalPage from "../Terminal";
 import RemoteBrowserPage from "../RemoteBrowser";
 import CloudHostsPage from "../CloudHosts";
@@ -17,6 +18,13 @@ const WORKBENCH_TABS = [
   "terminal",
   "cloud",
 ] as const satisfies readonly WorkbenchTab[];
+
+/** Tabs that are actually offered; 云服务器 is gated by an env flag. */
+export function availableWorkbenchTabs(
+  cloudEnabled: boolean = CLOUD_HOSTS_UI_ENABLED,
+): WorkbenchTab[] {
+  return WORKBENCH_TABS.filter((tab) => tab !== "cloud" || cloudEnabled);
+}
 
 const TAB_ICONS = {
   browser: Globe,
@@ -38,14 +46,14 @@ export default function WorkbenchPage({
     (tab: WorkbenchTab) => userCan(user, tab),
     [user],
   );
+  /** 云服务器 stays hidden behind an env flag; the page itself is unchanged. */
+  const availableTabs = useMemo(() => availableWorkbenchTabs(), []);
   const defaultTab: WorkbenchTab =
-    (["browser", "terminal", "cloud"] as const).find((tab) =>
-      userCan(user, tab),
-    ) ?? "browser";
+    availableTabs.find((tab) => userCan(user, tab)) ?? "browser";
 
   const { activeTab, handleTabChange, isMounted } = usePathTabs({
     basePath: "/workbench",
-    tabs: WORKBENCH_TABS,
+    tabs: availableTabs,
     storageKey: "octop:workbench:tab",
     defaultTab,
     isAllowed,
@@ -55,18 +63,18 @@ export default function WorkbenchPage({
     () => ({
       value: activeTab,
       onChange: handleTabChange,
-      options: WORKBENCH_TABS.filter((value) => isAllowed(value)).map(
-        (value) => {
+      options: availableTabs
+        .filter((value) => isAllowed(value))
+        .map((value) => {
           const Icon = TAB_ICONS[value];
           return {
             value,
             label: t(`workbench.tabs.${value}`),
             icon: <Icon size={14} strokeWidth={1.75} />,
           };
-        },
-      ),
+        }),
     }),
-    [activeTab, handleTabChange, isAllowed, t],
+    [activeTab, availableTabs, handleTabChange, isAllowed, t],
   );
 
   const browserVisible = isVisible && activeTab === "browser";
@@ -101,7 +109,7 @@ export default function WorkbenchPage({
             <TerminalPage embedded isVisible={terminalVisible} />
           </div>
         )}
-        {isMounted("cloud") && (
+        {CLOUD_HOSTS_UI_ENABLED && isMounted("cloud") && (
           <div
             className={styles.panel}
             style={{ display: activeTab === "cloud" ? "flex" : "none" }}

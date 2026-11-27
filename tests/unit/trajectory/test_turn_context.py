@@ -11,10 +11,13 @@ from octop.infra.history.trajectory.turn_context import (
 )
 
 
-def test_memory_file_order_matches_harness_default_memory_files() -> None:
-    assert memory_file_order() == list(DEFAULT_MEMORY_FILES)
-    assert "USER.md" in memory_file_order()
-    assert "SOUL.md" in memory_file_order()
+def test_memory_file_order_blocks_per_agent_memory_documents() -> None:
+    order = memory_file_order()
+    assert order == [name for name in DEFAULT_MEMORY_FILES if name not in {"USER.md", "MEMORY.md"}]
+    assert "USER.md" not in order
+    assert "MEMORY.md" not in order
+    assert "SOUL.md" in order
+    assert "AGENTS.md" in order
 
 
 def test_build_turn_start_includes_system_and_memory_skills_mcp() -> None:

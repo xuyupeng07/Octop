@@ -18,7 +18,6 @@ import {
   MessageSquareText,
   Mic2,
   Plus,
-  RefreshCw,
   Scale,
   Search,
 } from "lucide-react";
@@ -275,18 +274,6 @@ export default function ModelsPage() {
     <PageShell
       title={t("pageShell.models.title")}
       subtitle={t("pageShell.models.subtitle")}
-      actions={
-        modelCategory === "chat" || modelCategory === "embedding" ? (
-          <Space>
-            <Button
-              icon={<RefreshCw size={14} />}
-              onClick={() => void fetchAll()}
-            >
-              {t("common.refresh")}
-            </Button>
-          </Space>
-        ) : null
-      }
     >
       <Tabs
         activeKey={modelCategory}

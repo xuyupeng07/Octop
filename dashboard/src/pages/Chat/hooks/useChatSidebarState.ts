@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
-import { beginPointerDragSession } from "../../../hooks/usePointerDragSession";
+import { useCallback, useRef, useSyncExternalStore } from "react";
+import { useResizablePanel } from "../../../hooks/useResizablePanel";
 
 export const CHAT_SIDEBAR_KEY = "octop:chat-sidebar:open";
 export const CHAT_SIDEBAR_WIDTH_KEY = "octop:chat-sidebar:width";
@@ -20,24 +20,6 @@ export function resolveChatSidebarDefaultOpen(
   if (stored === "true") return true;
   if (stored === "false") return false;
   return viewportWidth >= CHAT_SIDEBAR_WIDE_BREAKPOINT;
-}
-
-function loadSidebarWidth(): number {
-  try {
-    const raw = localStorage.getItem(CHAT_SIDEBAR_WIDTH_KEY);
-    if (!raw) return SIDEBAR_WIDTH_DEFAULT;
-    const n = Number.parseInt(raw, 10);
-    if (
-      Number.isFinite(n) &&
-      n >= SIDEBAR_WIDTH_MIN &&
-      n <= SIDEBAR_WIDTH_MAX
-    ) {
-      return n;
-    }
-  } catch {
-    /* ignore */
-  }
-  return SIDEBAR_WIDTH_DEFAULT;
 }
 
 let sidebarOpen = (() => {
@@ -97,75 +79,39 @@ export function useChatSidebarOpen(): [
   return [value, setSidebarOpenGlobal];
 }
 
-function clampSidebarWidth(n: number): number {
-  return Math.min(SIDEBAR_WIDTH_MAX, Math.max(SIDEBAR_WIDTH_MIN, n));
-}
-
-function applySidebarWidth(el: HTMLElement | null, width: number) {
-  if (!el) return;
-  el.style.width = `${width}px`;
-  el.style.minWidth = `${width}px`;
-}
-
 /**
- * Sidebar open/width state with a drag-to-resize handle.
+ * Sidebar open/width state with the shared drag-to-resize controller.
  *
- * During drag we write width directly to the sidebar DOM (rAF-batched) so
- * React does not re-render SessionList on every pointermove — that was the
- * main source of jank. React state + localStorage commit only on pointerup.
+ * Width is written straight to the rail DOM during a drag (rAF-batched by the
+ * controller) so React does not re-render SessionList on every pointermove;
+ * React state + localStorage commit only on pointerup.
  */
 export function useChatSidebarState(isMobile: boolean) {
   const [sidebarOpen, setSidebarOpen] = useChatSidebarOpen();
-  const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth);
-  const [isSidebarResizing, setIsSidebarResizing] = useState(false);
-  const sidebarWidthRef = useRef(sidebarWidth);
-  sidebarWidthRef.current = sidebarWidth;
-  const sidebarElRef = useRef<HTMLDivElement>(null);
-  const resizeStartRef = useRef({ x: 0, width: 0 });
-  const pendingWidthRef = useRef<number | null>(null);
+  const sidebarElRef = useRef<HTMLDivElement | null>(null);
+  const {
+    size: sidebarWidth,
+    isResizing: isSidebarResizing,
+    startResize,
+    handleProps,
+  } = useResizablePanel({
+    min: SIDEBAR_WIDTH_MIN,
+    max: SIDEBAR_WIDTH_MAX,
+    defaultSize: SIDEBAR_WIDTH_DEFAULT,
+    storageKey: CHAT_SIDEBAR_WIDTH_KEY,
+    targetRef: sidebarElRef,
+    applySize: (element, width) => {
+      element.style.width = `${width}px`;
+      element.style.minWidth = `${width}px`;
+    },
+  });
 
   const handleSidebarResizeStart = useCallback(
     (e: React.PointerEvent) => {
-      if (isMobile || e.button !== 0) return;
-      e.preventDefault();
-      e.stopPropagation();
-
-      const handle = e.currentTarget as HTMLElement;
-      setIsSidebarResizing(true);
-      resizeStartRef.current = {
-        x: e.clientX,
-        width: sidebarWidthRef.current,
-      };
-      pendingWidthRef.current = sidebarWidthRef.current;
-
-      beginPointerDragSession({
-        pointerId: e.pointerId,
-        target: handle,
-        cursor: "col-resize",
-        onMove: (clientX) => {
-          const next = clampSidebarWidth(
-            resizeStartRef.current.width + clientX - resizeStartRef.current.x,
-          );
-          pendingWidthRef.current = next;
-          sidebarWidthRef.current = next;
-          applySidebarWidth(sidebarElRef.current, next);
-        },
-        onEnd: () => {
-          const finalWidth = pendingWidthRef.current ?? sidebarWidthRef.current;
-          pendingWidthRef.current = null;
-          setIsSidebarResizing(false);
-          sidebarWidthRef.current = finalWidth;
-          applySidebarWidth(sidebarElRef.current, finalWidth);
-          setSidebarWidth(finalWidth);
-          try {
-            localStorage.setItem(CHAT_SIDEBAR_WIDTH_KEY, String(finalWidth));
-          } catch {
-            /* ignore */
-          }
-        },
-      });
+      if (isMobile) return;
+      startResize(e);
     },
-    [isMobile],
+    [isMobile, startResize],
   );
 
   return {
@@ -175,5 +121,6 @@ export function useChatSidebarState(isMobile: boolean) {
     isSidebarResizing,
     sidebarElRef,
     handleSidebarResizeStart,
+    sidebarResizeHandleProps: handleProps,
   };
 }

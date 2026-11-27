@@ -37,7 +37,7 @@ const baseProps = {
 };
 
 describe("ChatSidebarPanel edge", () => {
-  it("拖拽落在展开列表右侧竖线的上半段", () => {
+  it("拖拽落在展开列表右侧的整条接缝", () => {
     const onSidebarResizeStart = vi.fn();
     render(
       <ChatSidebarPanel
@@ -53,6 +53,21 @@ describe("ChatSidebarPanel edge", () => {
     expect(
       screen.getByRole("button", { name: "收起对话历史" }),
     ).toBeInTheDocument();
+  });
+
+  it("单列记录区复用双列的同一个 SessionList", () => {
+    render(
+      <ChatSidebarPanel
+        {...baseProps}
+        sidebarOpen
+        navEmbedded
+        onSidebarResizeStart={() => undefined}
+      />,
+    );
+
+    expect(screen.getByTestId("chat-nav-records")).toContainElement(
+      screen.getByTestId("session-list"),
+    );
   });
 
   it("列表收起时不提供展开按钮", () => {

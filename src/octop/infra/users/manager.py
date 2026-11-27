@@ -102,6 +102,19 @@ class UserManager:
 
     # ----- lifecycle -----
 
+    def _seed_company_context(self, user_id: int) -> None:
+        """Give a new (or pre-existing) account the starter context files."""
+        from octop.infra.company_context.templates import ensure_starter_templates
+
+        try:
+            ensure_starter_templates(self._services.paths.root, user_id)
+        except Exception:
+            logger.warning(
+                "failed to seed company context templates for user_id=%s",
+                user_id,
+                exc_info=True,
+            )
+
     async def boot(self) -> None:
         async with self._lock:
             for row in self._services.user_repo.list(include_disabled=False):
@@ -112,8 +125,10 @@ class UserManager:
                     display_name=row.display_name,
                     locale=normalize_locale(row.locale),
                     permissions=list(row.permissions),
+                    phone=row.phone,
                 )
                 self._users[row.username] = user
+                self._seed_company_context(row.id)
 
     async def shutdown_all(self) -> None:
         async with self._lock:
@@ -131,6 +146,7 @@ class UserManager:
         locale: str | None = None,
         permissions: builtins.list[str] | None = None,
         email: str | None = None,
+        phone: str | None = None,
         role_name: str | None = None,
         directory_provider_id: int | None = None,
     ) -> User:
@@ -153,6 +169,9 @@ class UserManager:
         except ValueError as exc:
             raise OctopError(ErrorCode.FORBIDDEN, str(exc), status=400) from exc
         normalized_email = parse_optional_email(email)
+        from octop.infra.users.phone import parse_optional_phone
+
+        normalized_phone = parse_optional_phone(phone)
         role_id = str(role)
         async with self._lock:
             if self._services.user_repo.get_by_username(username) is not None:
@@ -176,6 +195,7 @@ class UserManager:
                     display_name=display_name,
                     locale=loc,
                     email=normalized_email,
+                    phone=normalized_phone,
                     sso_provider_id=sso_provider_id,
                     permissions=keys,
                     role_name=role_name,
@@ -194,14 +214,17 @@ class UserManager:
                 display_name=display_name,
                 locale=loc,
                 permissions=keys,
+                phone=normalized_phone,
             )
             self._users[username] = user
+            self._seed_company_context(uid)
             self._services.audit_repo.write(actor=username, action="user.create", target=username)
             return user
 
     def register_cached_user(self, user: User) -> None:
         """Adopt a user row created outside ``create`` (e.g. invite redeem)."""
         self._users[user.username] = user
+        self._seed_company_context(user.id)
 
     async def create_from_invite(
         self,
@@ -212,6 +235,7 @@ class UserManager:
         display_name: str | None = None,
         locale: str | None = None,
         email: str | None = None,
+        phone: str | None = None,
     ) -> User:
         from octop.infra.users.invites import InviteService
 
@@ -223,6 +247,7 @@ class UserManager:
                 display_name=display_name,
                 locale=locale,
                 email=email,
+                phone=phone,
                 register_user=self.register_cached_user,
             )
 
@@ -313,6 +338,7 @@ class UserManager:
                             permissions=list(sso_permissions),
                         )
                         self._users[username] = user
+                        self._seed_company_context(uid)
                         self._services.audit_repo.write(
                             actor=username, action="user.sso_create", target=username
                         )
@@ -338,6 +364,7 @@ class UserManager:
                     display_name=row.display_name,
                     locale=normalize_locale(row.locale),
                     permissions=list(row.permissions),
+                    phone=row.phone,
                 )
                 self._users[row.username] = user
                 return user
@@ -395,6 +422,7 @@ class UserManager:
                     display_name=row.display_name,
                     locale=normalize_locale(row.locale),
                     permissions=list(row.permissions),
+                    phone=row.phone,
                 )
                 self._users[row.username] = cached
             return cached
@@ -437,6 +465,7 @@ class UserManager:
             display_name=row.display_name,
             locale=normalize_locale(row.locale),
             permissions=list(row.permissions),
+            phone=row.phone,
         )
         self._users[row.username] = user
         return user
@@ -516,6 +545,7 @@ class UserManager:
                 display_name=row.display_name,
                 locale=normalize_locale(row.locale),
                 permissions=list(row.permissions),
+                phone=row.phone,
             )
             self._users[row.username] = user
         self._services.user_repo.touch_last_login(row.id)
@@ -709,6 +739,24 @@ class UserManager:
             target=username,
         )
 
+    async def set_phone(self, username: str, phone: str | None) -> None:
+        from octop.infra.users.phone import parse_optional_phone
+
+        row = self._services.user_repo.get_by_username(username)
+        if row is None:
+            raise OctopError(ErrorCode.NOT_FOUND, "user not found")
+        normalized = parse_optional_phone(phone)
+        self._services.user_repo.set_phone(row.id, normalized)
+        async with self._lock:
+            current = self._users.get(username)
+            if current is not None:
+                current.phone = normalized
+        self._services.audit_repo.write(
+            actor=ACTOR_ADMIN,
+            action="user.set_phone",
+            target=username,
+        )
+
     async def set_locale(self, username: str, locale: str) -> None:
         row = self._services.user_repo.get_by_username(username)
         if row is None:
@@ -784,6 +832,7 @@ class UserManager:
             display_name=row.display_name,
             locale=normalize_locale(row.locale),
             permissions=list(row.permissions),
+            phone=row.phone,
         )
         async with self._lock:
             self._users[username] = user

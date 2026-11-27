@@ -194,6 +194,16 @@
   width: 100%;
   max-width: 280px;
   min-width: 160px;
+
+  /* The avatar label must sit on the control's optical center. */
+  :global(.ant-select-selector) {
+    align-items: center;
+  }
+
+  :global(.ant-select-selection-item) {
+    display: flex;
+    align-items: center;
+  }
 }
 
 .optionRow {
@@ -202,14 +212,33 @@
   gap: 6px;
   min-width: 0;
   line-height: 1;
+  vertical-align: middle;
 }
 
 .optionIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  line-height: 0;
+  border-radius: 50%;
+  overflow: hidden;
+
+  svg,
+  img {
+    display: block;
+  }
+}
+
+/* Dropdown rows get a bigger avatar than the closed select. */
+.optionIconLg {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   line-height: 0;
   border-radius: 50%;
@@ -224,17 +253,21 @@
 .optionRowMulti {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   min-width: 0;
+  padding: 2px 0;
 }
 
 .optionMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
 
 .optionName {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--fn-text-primary);
   overflow: hidden;
@@ -243,7 +276,7 @@
 }
 
 .optionDesc {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--fn-text-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;

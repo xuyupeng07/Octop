@@ -384,6 +384,8 @@ Boundary rules are in [§5](#5-module-boundaries). Additionally:
 | What DB tables exist? | `infra/db/migrations/` + `infra/db/repos/` |
 | What env vars are supported? | `config.py` |
 | How does the frontend call the API? | `dashboard/src/api/request.ts` |
+| Resizable panels (nav, rails, docks) | `dashboard/src/hooks/useResizablePanel.ts`; `dashboard/src/components/RailEdgeControl.tsx`; `docs/frontend-resizable-panels.md` |
+| Card hover/selected styles | `dashboard/src/styles/cardHover.mixin.less`; `dashboard/src/components/CatalogTypeCard/` |
 | Internationalization (backend) | `src/octop/i18n/`, `infra/utils/locale.py`, `api/routers/i18n.py` |
 | Internationalization (dashboard) | `dashboard/src/locales/`, `dashboard/src/i18n.ts`, `dashboard/src/utils/apiError.ts` |
 | Server timezone (config.json) | `default_timezone` in `config.py`; `GET /api/settings/timezone`; `dashboard/src/hooks/useServerTimezone.ts`; `dashboard/src/utils/formatMessageTime.ts` |

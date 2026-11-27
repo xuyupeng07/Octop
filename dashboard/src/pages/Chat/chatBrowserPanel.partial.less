@@ -974,6 +974,16 @@
 }
 
 /* ─── Panel Resizer (drag handle) ──────────────────────────────────────────── */
+/* Right dock seam: a zero-width flex item so the shared rail edge (line +
+   centered toggle) paints exactly on the chat/panel boundary. */
+.dockSeam {
+  position: relative;
+  flex: 0 0 0;
+  width: 0;
+  align-self: stretch;
+  z-index: 30;
+}
+
 .panelResizer {
   flex-shrink: 0;
   position: relative;
@@ -983,31 +993,6 @@
   justify-content: center;
   touch-action: none;
   transition: background 0.15s;
-}
-
-.panelResizer.horizontal {
-  width: 6px;
-  cursor: col-resize;
-  border-left: 1px solid var(--fn-chat-divider, var(--fn-border-primary));
-
-  .resizerHandle {
-    width: 1px;
-    height: 28px;
-    border-radius: 1px;
-    background: var(--fn-chat-divider, var(--fn-border-primary));
-    opacity: 0;
-    transition:
-      opacity 0.15s,
-      background 0.15s,
-      width 0.15s;
-  }
-
-  &:hover .resizerHandle,
-  &.resizerActive .resizerHandle {
-    width: 2px;
-    opacity: 1;
-    background: #1890ff;
-  }
 }
 
 .panelResizer.vertical {
@@ -1031,16 +1016,33 @@
   &.resizerActive .resizerHandle {
     height: 2px;
     opacity: 1;
-    background: #1890ff;
+    background: var(--fn-color-brand);
+  }
+}
+
+.panelResizer:focus-visible {
+  outline: 2px solid var(--fn-color-brand);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--fn-color-brand) 6%, transparent);
+
+  .resizerHandle {
+    opacity: 1;
+    background: var(--fn-color-brand);
   }
 }
 
 .resizerActive {
-  background: rgba(24, 144, 255, 0.06);
+  background: color-mix(in srgb, var(--fn-color-brand) 6%, transparent);
 }
 
 .panelResizeActive {
   iframe {
     pointer-events: none;
+  }
+
+  /* Live dock drag writes the panel width/height directly; a CSS transition
+     would make the panel trail the pointer. */
+  [data-dock-panel] {
+    transition: none;
   }
 }

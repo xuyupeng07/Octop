@@ -117,10 +117,13 @@ export function useChatDockPanel(isMobile: boolean, agentId?: string | null) {
   const [dockMode, setDockMode] = useState<PanelMode>(loadPanelMode);
   const [openTabs, setOpenTabs] = useState<DockTab[]>([]);
   const [activeTabId, setActiveTabId] = useState<DockTabId | null>(null);
-  const { panelSizes, isResizing, handleResizeStart } = usePanelResize(
-    loadPanelSizes(),
-    persistPanelSizes,
-  );
+  const {
+    panelSizes,
+    isResizing,
+    handleResizeStart,
+    rightHandleProps,
+    bottomHandleProps,
+  } = usePanelResize(loadPanelSizes(), persistPanelSizes);
 
   // File paths and browser sessions are agent-scoped. Only wipe tabs when
   // switching between two real agents (ignore null ↔ id first-paint races).
@@ -372,6 +375,8 @@ export function useChatDockPanel(isMobile: boolean, agentId?: string | null) {
     panelSizes,
     isResizing,
     handleResizeStart,
+    rightHandleProps,
+    bottomHandleProps,
     handleClose,
     handleModeChange,
     openFileAt,

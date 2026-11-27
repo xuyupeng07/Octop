@@ -95,3 +95,50 @@ def test_assist_kinds_cover_p0() -> None:
     assert "skill.description" in ASSIST_KINDS
     assert "skill.label_zh" in ASSIST_KINDS
     assert "skill.body" in ASSIST_KINDS
+
+
+def test_assist_prompts_defined_for_every_kind() -> None:
+    """Every assist kind resolves its prompt keys in both locales."""
+    from octop.i18n import tr  # noqa: PLC0415
+
+    for kind in sorted(ASSIST_KINDS):
+        names = (
+            ("system", "user")
+            if kind in {"chat.prompt", "chat.thread_title"}
+            else ("system", "user_polish", "user_generate")
+        )
+        for locale in ("zh", "en"):
+            for name in names:
+                assert tr(f"text_assist.kinds.{kind}.{name}", locale)
+
+
+def test_frontend_assist_kinds_match_backend() -> None:
+    """The dashboard offers exactly the kinds this API accepts."""
+    import re  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    repo = Path(__file__).resolve().parents[3]
+    source = (repo / "dashboard/src/api/modules/textAssist.ts").read_text(encoding="utf-8")
+    union = source.split("export type TextAssistKind", 1)[1].split(";", 1)[0]
+    frontend = set(re.findall(r'"([^"]+)"', union))
+    assert frontend == set(ASSIST_KINDS)
+
+
+@pytest.mark.asyncio
+async def test_expert_greeting_uses_dedicated_prompt() -> None:
+    """The opening-line kind resolves its own prompt and both fields."""
+    models = _models("嗨！我是你的专属绩效教练～")
+
+    out = await run_text_assist(
+        models=models,
+        kind="expert.greeting",
+        text="嗨，我是绩效教练",
+        context={"name": "杨振天"},
+        locale="zh",
+    )
+
+    assert out == "嗨！我是你的专属绩效教练～"
+    call = models.get.return_value.ainvoke_text.await_args
+    assert "开场白" in call.kwargs["system"]
+    assert "杨振天" in call.args[0]
+    assert "嗨，我是绩效教练" in call.args[0]

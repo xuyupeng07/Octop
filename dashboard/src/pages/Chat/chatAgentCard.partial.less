@@ -10,15 +10,105 @@
 
 .agentCardProfile {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
-  margin-bottom: 4px;
-  padding: 4px 4px 2px;
+  margin-bottom: 2px;
+  padding: 2px 4px;
+}
+
+/* Two-module rail: "recent" and "expert groups" section headers. */
+.navSection {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* When both sections are collapsed there are no rows between the two headers,
+   so keep the gap small instead of leaving a section-sized hole. */
+.navSection + .navSection {
+  margin-top: 2px;
+}
+
+.navSectionHeader {
+  padding: 12px 10px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--fn-sidebar-group-text);
+}
+
+.navSectionBody {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Expert group header: the chevron folds sessions; the name opens the expert
+   chat; the avatar still opens the profile drawer. */
+.expertGroupToggleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  margin-top: 3px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+
+  &:hover {
+    background: color-mix(in srgb, var(--fn-text-primary) 5%, transparent);
+    color: var(--fn-text-secondary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 2px;
+  }
+}
+
+.expertGroupChevron {
+  transition: transform 0.15s ease;
+}
+
+.expertGroupChevronOpen {
+  transform: rotate(90deg);
+}
+
+.expertGroupNameBtn {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover .agentCardName {
+    color: var(--fn-text-brand);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: 2px;
+  }
 }
 
 .agentCardAvatar {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -33,6 +123,7 @@
   margin: 0;
   padding: 0;
   border: none;
+  background: transparent;
   cursor: pointer;
   transition: outline-color 0.15s ease;
 
@@ -57,7 +148,15 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-bottom: 1px;
+  margin-bottom: 0;
+  min-height: 18px;
+
+  /* Compact row actions so the two text lines match the avatar height. */
+  .agentNewChatBtn,
+  .agentMoreBtn {
+    width: 18px;
+    height: 18px;
+  }
 }
 
 /* Name + shared flag stay packed left; unread / new-chat sit at the row end. */
@@ -126,10 +225,10 @@
 }
 
 .agentCardName {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--fn-text-primary);
-  line-height: 1.35;
+  line-height: 16px;
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -208,6 +307,19 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* One-line expert blurb under the name (multi-line descriptions are clipped). */
+.agentCardDescLine {
+  margin-top: 0;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+  color: var(--fn-text-secondary);
+  opacity: 0.82;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .agentCardDescMuted {
@@ -359,6 +471,50 @@
   font-weight: 400;
 }
 
+/* Relative "last active" text at the end of a conversation row. */
+.sessionRowTime {
+  flex-shrink: 0;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--fn-text-secondary);
+  opacity: 0.85;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  /* A label, not a target: it shares the row's trailing cell with the menu
+     trigger and must never swallow the trigger's clicks. */
+  pointer-events: none;
+}
+
+/* One right-aligned slot owns the row end: the timestamp sets its width and
+   the hover menu swaps into the same spot, so the row never reserves dead
+   space for a hidden button and the two are never visible at once. */
+.sessionRowTrailing {
+  display: grid;
+  grid-template-columns: max-content;
+  grid-template-rows: 24px;
+  align-items: center;
+  justify-items: end;
+  flex-shrink: 0;
+
+  > * {
+    grid-area: 1 / 1;
+  }
+}
+
+.sessionRowTrailing .sessionRowMore {
+  /* The timestamp in this shared grid cell sets its own stacking context
+     (opacity < 1), which paints above a plain in-flow sibling. Lift the
+     trigger so it stays the topmost target when it fades in. */
+  position: relative;
+  z-index: 1;
+  /* Invisible until hover/focus means it must not swallow row clicks. */
+  pointer-events: none;
+  /* Swap instantly with the timestamp — no fade where both are visible. */
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
 .sessionLoadMore {
   display: flex;
   align-items: center;
@@ -387,6 +543,46 @@
     cursor: default;
     opacity: 0.7;
   }
+}
+
+/* "查看更多 (N) | 收起" footer under an expert's conversation list. */
+.sessionListToggleRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fn-text-secondary);
+}
+
+.sessionListToggleButton {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1.4;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s;
+
+  &:hover:not(:disabled) {
+    color: var(--fn-text-primary);
+  }
+
+  &:disabled {
+    cursor: default;
+    color: var(--fn-text-quaternary);
+  }
+}
+
+.sessionListToggleDivider {
+  width: 1px;
+  height: 11px;
+  background: var(--fn-border-secondary);
 }
 
 /* Equal side columns keep the label centered when the wording changes. */
@@ -464,8 +660,29 @@
 }
 
 .sessionRow:hover .sessionRowMore,
-.sessionRowActive .sessionRowMore {
+.sessionRowTrailing:focus-within .sessionRowMore {
   opacity: 1;
+  pointer-events: auto;
+}
+
+/* Hover swaps the timestamp for the row menu; the timestamp stays in flow so
+   the row does not reflow. */
+.sessionRow:hover .sessionRowTrailing .sessionRowTime,
+.sessionRowTrailing:focus-within .sessionRowTime {
+  opacity: 0;
+}
+
+/* Touch has no hover, so keep the open row's menu reachable. */
+@media (hover: none) {
+  .sessionRowActive .sessionRowMore {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* The icon owns the slot without hover to swap the timestamp out. */
+  .sessionRowActive .sessionRowTime {
+    visibility: hidden;
+  }
 }
 
 .agentRowList {

@@ -382,3 +382,42 @@ def test_contributed_thread_is_listed_for_other_users(repos):
     assert owner_ids == {"thr_private", "thr_shared"}
     threads.set_contributed("thr_shared", False)
     assert threads.list_visible(agent_id="a1", user_id=2, limit=10) == []
+
+
+def test_visible_threads_isolate_company_context_surface(repos):
+    sessions, threads = repos
+    dash = ThreadRegistry.dashboard_key(agent_id="a1", user_id=1)
+    company = ThreadRegistry.company_context_key(agent_id="a1", user_id=1)
+    threads.insert(
+        thread_id="thr_dash",
+        agent_id="a1",
+        user_id=1,
+        channel_type=ThreadRegistry.CHANNEL_DASHBOARD,
+        session_key=dash,
+        last_active=10,
+    )
+    threads.insert(
+        thread_id="thr_company",
+        agent_id="a1",
+        user_id=1,
+        channel_type=ThreadRegistry.CHANNEL_COMPANY_CONTEXT,
+        session_key=company,
+        last_active=20,
+    )
+    registry = ThreadRegistry(session_repo=sessions, thread_repo=threads)
+
+    company_rows = registry.list_visible_threads(
+        agent_id="a1",
+        user_id=1,
+        channel_type=ThreadRegistry.CHANNEL_COMPANY_CONTEXT,
+    )
+    assert [row.thread_id for row in company_rows] == ["thr_company"]
+
+    regular_rows = registry.list_visible_threads(
+        agent_id="a1",
+        user_id=1,
+        exclude_channel_type=ThreadRegistry.CHANNEL_COMPANY_CONTEXT,
+    )
+    assert [row.thread_id for row in regular_rows] == ["thr_dash"]
+    assert company.startswith("a1:company_context:1:")
+    assert ThreadRegistry.is_virtual_channel(ThreadRegistry.CHANNEL_COMPANY_CONTEXT)

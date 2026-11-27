@@ -1,9 +1,15 @@
 import { Layout } from "antd";
-import { lazy, Suspense, useEffect, useState, useCallback } from "react";
-import { Routes, Route, useLocation, useNavigate } from "react-router-dom";
+import { lazy, useEffect, useRef, useState, useCallback } from "react";
+import {
+  Routes,
+  Route,
+  useLocation,
+  useNavigate,
+  type Location,
+} from "react-router-dom";
 import Sidebar from "../Sidebar";
 import Header from "../Header";
-import PageLoading from "../../components/PageLoading";
+import RouteKeepAlive from "../RouteKeepAlive";
 import { ServiceRestartProvider } from "../../context/ServiceRestartContext";
 import { BackupOperationProvider } from "../../context/BackupOperationContext";
 import { PwaAutoPrompt } from "../../components/PwaInstallPrompt";
@@ -13,7 +19,6 @@ import {
   FULLSCREEN_PATHS,
   MOBILE_FULLSCREEN_PATHS,
   SELF_HEADER_PATHS,
-  isWorkbenchPath,
 } from "../../routes";
 import { CHAT_HISTORY_RAIL_ID, isChatPath } from "../chatHistoryRail";
 import { useIsMobile } from "../../hooks/useIsMobile";
@@ -35,9 +40,15 @@ import { useLayoutMode } from "../../context/LayoutModeContext";
 import { useDashboardPushToast } from "../../hooks/useDashboardPushToast";
 import { useRailShortcuts } from "../../hooks/useRailShortcuts";
 import { DESKTOP_CHROME_HEIGHT } from "../../utils/desktopChrome";
+import {
+  EXPANDED_WIDTH,
+  NAV_WIDTH_KEY,
+  NAV_WIDTH_MAX,
+  NAV_WIDTH_MIN,
+} from "../sidebarNav";
+import { useResizablePanel } from "../../hooks/useResizablePanel";
 
 const Chat = lazy(() => import("../../pages/Chat"));
-const WorkbenchPage = lazy(() => import("../../pages/Control/Workbench"));
 
 const { Content } = Layout;
 
@@ -69,20 +80,29 @@ export default function MainLayout() {
     FULLSCREEN_PATHS.has(currentPath) ||
     [...FULLSCREEN_PATHS].some((p) => currentPath.startsWith(p + "/")) ||
     (isMobile && MOBILE_FULLSCREEN_PATHS.has(currentPath));
-  const onWorkbench = isWorkbenchPath(currentPath);
   // Web and desktop share one top row, not a native spacer + a page header.
   // Fullscreen keeps that layout but disables window dragging.
   const shellTopBand = isMobile ? 0 : DESKTOP_CHROME_HEIGHT;
 
   const [collapsed, setCollapsed] = useState(() => getSavedCollapsed());
   const [chatSidebarOpen, setChatSidebarOpen] = useChatSidebarOpen();
-  const [workbenchMounted, setWorkbenchMounted] = useState(() => onWorkbench);
-
-  useEffect(() => {
-    if (onWorkbench) {
-      setWorkbenchMounted(true);
-    }
-  }, [onWorkbench]);
+  const navRailRef = useRef<HTMLDivElement | null>(null);
+  const {
+    size: navRailWidth,
+    isResizing: isNavRailResizing,
+    startResize: handleNavRailResizeStart,
+    handleProps: navRailResizeHandleProps,
+  } = useResizablePanel({
+    min: NAV_WIDTH_MIN,
+    max: NAV_WIDTH_MAX,
+    defaultSize: EXPANDED_WIDTH,
+    storageKey: NAV_WIDTH_KEY,
+    targetRef: navRailRef,
+    applySize: (element, width) => {
+      element.style.width = `${width}px`;
+      element.style.minWidth = "0px";
+    },
+  });
 
   const persistNavCollapsed = useCallback((next: boolean) => {
     setCollapsed(next);
@@ -208,19 +228,19 @@ export default function MainLayout() {
     return () => window.removeEventListener(EXPAND_CHAT_RAIL_EVENT, handler);
   }, [collapsed, isMinimalLayout, persistNavCollapsed, setChatSidebarOpen]);
 
-  const routes = (
-    <Suspense fallback={<PageLoading />}>
-      <Routes>
-        {routeConfigs.map((rc) => {
-          let el = rc.useWrapper ? <ChatWithKey /> : rc.element;
-          if (!rc.useWrapper && routeNeedsPermission(rc.path)) {
-            el = <RequirePermission>{el}</RequirePermission>;
-          }
-          return <Route key={rc.path} path={rc.path} element={el} />;
-        })}
-      </Routes>
-    </Suspense>
+  const renderRoutes = (routeLocation: Location) => (
+    <Routes location={routeLocation}>
+      {routeConfigs.map((rc) => {
+        let el = rc.useWrapper ? <ChatWithKey /> : rc.element;
+        if (!rc.useWrapper && routeNeedsPermission(rc.path)) {
+          el = <RequirePermission>{el}</RequirePermission>;
+        }
+        return <Route key={rc.path} path={rc.path} element={el} />;
+      })}
+    </Routes>
   );
+
+  const routes = <RouteKeepAlive location={location} render={renderRoutes} />;
 
   const isChatRoute = isChatPath(currentPath);
 
@@ -301,6 +321,9 @@ export default function MainLayout() {
                 onToggle={toggleCollapsed}
                 onNavFold={handleNavRailToggle}
                 isMobile={isMobile}
+                railWidth={navRailWidth}
+                railRef={navRailRef}
+                isRailResizing={isNavRailResizing}
               />
               {!isMobile && (
                 <RailEdgeControl
@@ -318,6 +341,17 @@ export default function MainLayout() {
                       : t("layout.collapseNav", "收起导航栏")
                   } (${railShortcutLabel("toggle-nav", isMacPlatform())})`}
                   shortcut={railShortcutAria("toggle-nav")}
+                  onResizeStart={
+                    collapsed ? undefined : handleNavRailResizeStart
+                  }
+                  resizeLabel={t("layout.resizeNav", "调整导航栏宽度")}
+                  resizeGripProps={{
+                    ...navRailResizeHandleProps,
+                    title: t(
+                      "layout.resizeNavHint",
+                      "拖动调整宽度，双击恢复默认",
+                    ),
+                  }}
                 />
               )}
             </div>
@@ -390,32 +424,12 @@ export default function MainLayout() {
                 >
                   <PwaAutoPrompt />
 
-                  {workbenchMounted && (
-                    <div
-                      style={{
-                        flex: 1,
-                        minHeight: 0,
-                        overflow: "hidden",
-                        display: onWorkbench ? "flex" : "none",
-                        flexDirection: "column",
-                      }}
-                    >
-                      <RequirePermission>
-                        <Suspense fallback={<PageLoading />}>
-                          <WorkbenchPage isVisible={onWorkbench} />
-                        </Suspense>
-                      </RequirePermission>
-                    </div>
-                  )}
-
-                  {/* Keep Routes mounted when visiting Workbench so leaving/re-entering
-                  does not remount every lazy page (lag + lost UI state). */}
                   <div
                     style={{
                       flex: 1,
                       minHeight: 0,
                       overflow: "hidden",
-                      display: onWorkbench ? "none" : "flex",
+                      display: "flex",
                       flexDirection: "column",
                     }}
                   >

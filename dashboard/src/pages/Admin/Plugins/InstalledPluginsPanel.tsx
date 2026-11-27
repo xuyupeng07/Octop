@@ -40,7 +40,7 @@ import { pluginsApi, type InstalledPlugin } from "../../../api/modules/plugins";
 import type { ResourceVisibilityMode } from "../../../api/modules/userGroups";
 import { ResourceVisibilityCollapse } from "../../../components/ResourceVisibilityFields";
 import { ResizableTable } from "../../../components/ResizableTable";
-import { CardSkeleton } from "../../../components/Skeleton";
+import { ConfigCardsGridSkeleton } from "../../../components/PageSkeleton/skeletons/admin";
 import { useCardTableView } from "../../../hooks/useCardTableView";
 import {
   ensureBuiltinToolRenderers,
@@ -97,7 +97,10 @@ export function InstalledPluginsPanel() {
   const [reloading, setReloading] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [detail, setDetail] = useState<InstalledPlugin | null>(null);
-  const { viewMode, setViewMode, showCardView } = useCardTableView("card");
+  const { viewMode, setViewMode, showCardView } = useCardTableView(
+    "card",
+    "octop:plugins:view",
+  );
 
   const fetchPlugins = useCallback(async () => {
     setLoading(true);
@@ -414,9 +417,7 @@ export function InstalledPluginsPanel() {
 
       {showCardView ? (
         loading ? (
-          <div className={styles.loadingSkeleton}>
-            <CardSkeleton count={3} />
-          </div>
+          <ConfigCardsGridSkeleton count={3} rows={3} />
         ) : plugins.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}

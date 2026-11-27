@@ -1,0 +1,39 @@
+/*
+ * Auto-height disclosure.
+ *
+ * The row track animates from 0fr to 1fr. The grid item collapses because it
+ * carries `min-height: 0`; the body keeps its natural height and is clipped by
+ * the item. This is the CSS-native way to animate `height: auto` without
+ * measuring the content or guessing a max-height.
+ */
+.root {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--smooth-collapse-duration, 260ms)
+      cubic-bezier(0.22, 1, 0.36, 1),
+    opacity var(--smooth-collapse-fade-duration, 187ms)
+      cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.clip {
+  /* The grid item must be allowed to shrink below its content height. */
+  min-height: 0;
+  overflow: hidden;
+}
+
+.body {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root {
+    transition: none;
+  }
+}

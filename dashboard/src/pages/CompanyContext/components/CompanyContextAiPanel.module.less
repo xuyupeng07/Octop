@@ -1,0 +1,383 @@
+.aiPanel {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-self: stretch;
+  box-sizing: border-box;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--fn-bg-primary);
+  /* Clip the content, never the rail: the RailEdgeControl line and its toggle
+     straddle this edge, so `overflow: hidden` here cut half of them and made
+     the divider render thinner than the nav rail's. */
+  overflow: visible;
+  /* Width/height are inline (resizable). Animate them so the editor pane next
+     door reflows continuously instead of snapping between open and folded. */
+  transition:
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    min-width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+}
+
+.aiPanelResizing {
+  user-select: none;
+  transition: none;
+}
+
+.aiPanelCollapsed {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aiPanel {
+    transition: none;
+  }
+}
+
+.panelHeader {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 8px 10px 8px 10px;
+  /* The panel no longer clips (the rail sits on its edge), so the header owns
+     its own clip while the width transition shrinks the panel. */
+  overflow: hidden;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+
+.collapseButton {
+  flex: 0 0 auto;
+  color: var(--fn-text-secondary);
+}
+
+.headerActions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.headerButton {
+  flex: 0 0 auto;
+  color: var(--fn-text-secondary);
+}
+
+.headerButtonActive {
+  color: var(--fn-color-brand, #6366f1);
+}
+
+/**
+ * Docked file tree + chat. The tree lives inside the AI writer panel (its own
+ * column, toggled from the header) instead of taking a page column, so the
+ * documents get the full page width until the tree is opened.
+ */
+.panelRow {
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.treeSlot {
+  display: flex;
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: 8px 0 8px 8px;
+  overflow: hidden;
+}
+
+.mainColumn {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.title {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.titleIcon {
+  flex-shrink: 0;
+  color: var(--fn-color-brand, #6366f1);
+}
+
+.titleText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleHint {
+  flex-shrink: 0;
+  color: var(--fn-text-tertiary);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  padding: 4px 12px 12px;
+  overflow: hidden;
+}
+
+.agentRow {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--fn-bg-secondary);
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.agentRow > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.agentLabel {
+  flex-shrink: 0;
+  color: var(--fn-text-tertiary);
+  white-space: nowrap;
+}
+
+.messages {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.messagesLoading,
+.messagesError {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+}
+
+.messagesError {
+  color: var(--fn-color-error, #ef4444);
+  text-align: center;
+}
+
+.intro {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 10px;
+  text-align: center;
+}
+
+.introAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.introTitle {
+  color: var(--fn-text-primary);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.introDesc {
+  max-width: 340px;
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.quickPrompts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.quickPrompt {
+  padding: 5px 10px;
+  color: var(--fn-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  background: var(--fn-bg-secondary);
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color var(--fn-transition-fast, 0.15s ease),
+    border-color var(--fn-transition-fast, 0.15s ease),
+    background var(--fn-transition-fast, 0.15s ease);
+
+  &:hover {
+    color: var(--fn-color-brand, #6366f1);
+    background: var(--fn-bg-hover, rgba(0, 0, 0, 0.04));
+    border-color: var(--fn-color-brand, #6366f1);
+  }
+}
+
+.composer {
+  flex: 0 0 auto;
+  /* ChatInput keeps the chat page's wide gutters; the dock is narrower. */
+  --chat-column-pad-x: 0px;
+}
+
+.composer :global(#octop-chat-file-drop) {
+  padding: 4px 0 2px;
+  background: transparent;
+}
+
+/* ChatInput now wraps the composer card in a positioning shell; reset width
+   constraints on both so the dock can be narrower than the chat column. */
+.composer :global(#octop-chat-file-drop > div),
+.composer :global(#octop-chat-file-drop > div > div) {
+  min-width: 0;
+  max-width: none;
+}
+
+.gate {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 16px;
+  text-align: center;
+}
+
+.gateTitle {
+  color: var(--fn-text-primary);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.gateDesc {
+  max-width: 320px;
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.gatePicker {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: 4px;
+}
+
+@media (max-width: 767px) {
+  .aiPanel {
+    width: 100%;
+    height: min(60vh, 520px);
+  }
+
+  .panelHeader {
+    padding: 6px 8px 6px 12px;
+  }
+
+  .panelRow {
+    flex-direction: column;
+  }
+
+  .treeSlot {
+    width: 100%;
+    padding: 8px 10px 0;
+  }
+
+  .panel {
+    padding: 4px 10px 8px;
+  }
+
+  .agentRow {
+    margin-top: 2px;
+  }
+
+  .intro {
+    padding: 12px 8px;
+  }
+}
+
+/* History popover: reuses SessionList's session-row styles; only the popover
+   shell and header are panel-specific. */
+.historyPopover :global(.ant-popover-inner),
+.historyPopover :global(.octop-popover-inner) {
+  width: 340px;
+  max-width: min(340px, calc(100vw - 32px));
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.historyPanel {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-width: min(340px, calc(100vw - 32px));
+  max-height: min(60vh, 440px);
+  background: var(--fn-bg-elevated, var(--fn-bg-primary));
+}
+
+.historyHeader {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+
+.historyTitle {
+  color: var(--fn-text-primary);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.historySearch {
+  flex: 0 0 auto;
+  padding: 8px 8px 4px;
+}
+
+.historyList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.historyEmpty {
+  padding: 24px 12px;
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+  text-align: center;
+}

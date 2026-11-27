@@ -17,6 +17,10 @@ export interface OctopHitlSettings {
 
 export interface OctopCapabilitiesSettings {
   mobile: { enabled: boolean; backend: string };
+  /** Remote Desktop surfaces; hidden unless the operator enables them. */
+  remote_desktop: boolean;
+  /** Agent collaboration (ACP) surfaces; hidden unless the operator enables them. */
+  agent_collab: boolean;
 }
 
 export interface CaptchaPairView {

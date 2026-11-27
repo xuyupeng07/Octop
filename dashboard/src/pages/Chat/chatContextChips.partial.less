@@ -215,3 +215,79 @@
     }
   }
 }
+
+/* Selected skills in the composer: pill chips that reveal a remove cross on
+   hover (reference style), with a darker hover surface. */
+.composerSkillChips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 6px;
+}
+
+.composerSkillChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: var(--fn-bg-subtle, #f3f4f6);
+  color: var(--fn-text-primary, #111827);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--fn-transition-fast, 0.12s ease);
+
+  &:hover {
+    background: var(--fn-bg-secondary-active, #e8eaed);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand, #e70013);
+    outline-offset: 1px;
+  }
+}
+
+.composerSkillChipIcon,
+.composerSkillChipRemove {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  line-height: 0;
+}
+
+.composerSkillChipRemove {
+  display: none;
+  color: var(--fn-text-secondary, #4b5563);
+}
+
+.composerSkillChip:hover .composerSkillChipIcon {
+  display: none;
+}
+
+.composerSkillChip:hover .composerSkillChipRemove {
+  display: inline-flex;
+}
+
+.composerSkillChipImg {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.composerSkillChipLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

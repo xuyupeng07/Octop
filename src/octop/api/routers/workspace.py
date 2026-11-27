@@ -49,6 +49,36 @@ def _effective_viewer_id(user: Any, as_user: int | None) -> Any:
     return as_user if as_user is not None else getattr(user, "id", None)
 
 
+async def _capture_company_context_edit(
+    *,
+    agent_id: str,
+    paths: tuple[str, ...],
+    user: Any,
+    as_user: int | None,
+    server: Any,
+) -> None:
+    """Push a workspace edit in ``企业上下文/`` back to the canonical page data."""
+    from octop.infra.company_context.store import WORKSPACE_DIRNAME  # noqa: PLC0415
+
+    folder = WORKSPACE_DIRNAME
+    relevant = False
+    for raw in paths:
+        rel = str(raw or "").replace("\\", "/").strip().lstrip("/")
+        if rel == folder or rel.startswith(f"{folder}/"):
+            relevant = True
+            break
+    if not relevant or server.app_runtime is None:
+        return
+    registry = server.app_runtime.agent_registry
+    try:
+        await registry.capture_company_context(
+            agent_id,
+            _effective_viewer_id(user, as_user),
+        )
+    except Exception:
+        logger.warning("company context capture after workspace edit failed", exc_info=True)
+
+
 def _can_see_shared_definition(row: Any, user: Any, as_user: int | None) -> bool:
     if bool(getattr(user, "is_admin", False)):
         return True
@@ -314,6 +344,13 @@ async def write_file(
         await ws.aupload_bytes(_workspace_io_path(path, from_workspace=from_workspace), data)
     except Exception as exc:
         raise OctopError(ErrorCode.NOT_FOUND, f"cannot write {path!r}: {exc}") from exc
+    await _capture_company_context_edit(
+        agent_id=agent_id,
+        paths=(path,),
+        user=user,
+        as_user=as_user,
+        server=server,
+    )
     return {"path": path, "size": len(data)}
 
 
@@ -396,6 +433,13 @@ async def delete_workspace_file(
         await ws.adelete(rel)
     except Exception as exc:
         raise _map_workspace_fs_error(exc, operation="delete", path=path) from exc
+    await _capture_company_context_edit(
+        agent_id=agent_id,
+        paths=(rel,),
+        user=user,
+        as_user=as_user,
+        server=server,
+    )
     return Response(status_code=204)
 
 
@@ -436,6 +480,13 @@ async def move_workspace_file(
         await ws.amove(src, dest)
     except Exception as exc:
         raise _map_workspace_fs_error(exc, operation="move", path=path) from exc
+    await _capture_company_context_edit(
+        agent_id=agent_id,
+        paths=(src, dest),
+        user=user,
+        as_user=as_user,
+        server=server,
+    )
     dest_api = body.destination if body.destination.startswith("/") else f"/{body.destination}"
     return {"path": dest_api}
 
@@ -472,6 +523,13 @@ async def upload_file(
         )
     except Exception as exc:
         raise OctopError(ErrorCode.NOT_FOUND, f"cannot upload to {target!r}: {exc}") from exc
+    await _capture_company_context_edit(
+        agent_id=agent_id,
+        paths=(target,),
+        user=user,
+        as_user=as_user,
+        server=server,
+    )
     return {"path": target, "size": len(data)}
 
 
@@ -596,6 +654,13 @@ async def write_doc(
         await ws.aupload_bytes(rel, data)
     except Exception as exc:
         raise _map_workspace_fs_error(exc, operation="write", path=path) from exc
+    await _capture_company_context_edit(
+        agent_id=agent_id,
+        paths=(rel,),
+        user=user,
+        as_user=as_user,
+        server=server,
+    )
     return {"path": path, "size": len(data)}
 
 

@@ -119,6 +119,7 @@ interface AgentDetail extends AgentRuntimeApiFields {
   icon_url?: string | null;
   compaction?: AgentCompactionFormValues | null;
   welcome_message?: string | null;
+  greeting?: string | null;
   is_shared?: boolean;
   visibility?: ResourceVisibilityMode | null;
   group_ids?: string[];
@@ -160,6 +161,7 @@ interface EditFormValues extends AgentRuntimeFormValues {
   name: string;
   description: string;
   welcome_message?: string;
+  greeting?: string;
   default_model: string;
   conversation_mode: ConversationMode;
   backend_choice: string;
@@ -368,6 +370,7 @@ function EditAgentDrawerBody({
           description: ag.description ?? "",
           welcome_message:
             typeof ag.welcome_message === "string" ? ag.welcome_message : "",
+          greeting: typeof ag.greeting === "string" ? ag.greeting : "",
           default_model: defaultModelToForm(ag.default_model),
           conversation_mode: parseConversationMode(cfg.conversation_mode),
           backend_choice: parsedBackend.backendChoice,
@@ -650,6 +653,7 @@ function EditAgentDrawerBody({
           color: nextColor,
           config: nextConfig,
           welcome_message: stored.welcome_message ?? "",
+          greeting: stored.greeting ?? "",
         }),
       });
 
@@ -1003,6 +1007,23 @@ function EditAgentDrawerBody({
                 getName={() => String(form.getFieldValue("name") ?? "")}
                 getText={() => String(form.getFieldValue("description") ?? "")}
                 onApply={(text) => form.setFieldsValue({ description: text })}
+              />
+              <Form.Item
+                name="greeting"
+                label={t("experts.greetingTitle")}
+                tooltip={t("experts.editGreetingHint")}
+                className={styles.textAssistField}
+              >
+                <Input
+                  maxLength={60}
+                  placeholder={t("experts.greetingPlaceholder")}
+                />
+              </Form.Item>
+              <TextAssistBar
+                kind="expert.greeting"
+                getName={() => String(form.getFieldValue("name") ?? "")}
+                getText={() => String(form.getFieldValue("greeting") ?? "")}
+                onApply={(text) => form.setFieldsValue({ greeting: text })}
               />
               <Form.Item
                 name="welcome_message"

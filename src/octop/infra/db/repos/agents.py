@@ -73,6 +73,7 @@ class AgentRow:
     skill_package_ids: str | None = None
     published_expert_id: str | None = None
     welcome_message: str | None = None
+    greeting: str | None = None
     knowledge_base_ids: str | None = None
     mcp_servers: str | None = None
     kind: str = "expert"
@@ -114,6 +115,7 @@ class AgentRow:
             skill_package_ids=_opt_str(r, "skill_package_ids"),
             published_expert_id=_opt_str(r, "published_expert_id"),
             welcome_message=_opt_str(r, "welcome_message"),
+            greeting=_opt_str(r, "greeting"),
             knowledge_base_ids=_opt_str(r, "knowledge_base_ids"),
             mcp_servers=_opt_str(r, "mcp_servers"),
             kind=kind,
@@ -143,6 +145,7 @@ class AgentRepo:
         skill_package_ids: str | None = None,
         published_expert_id: str | None = None,
         welcome_message: str | None = None,
+        greeting: str | None = None,
         knowledge_base_ids: str | None = None,
         mcp_servers: str | None = None,
         kind: str = "expert",
@@ -154,9 +157,9 @@ class AgentRepo:
                 "INSERT INTO agents(agent_id, user_id, name, description, "
                 "persona_mbti, default_model, system_prompt, enabled, config_json, icon, "
                 "template_name, color, icon_name, icon_url, skill_package_ids, "
-                "published_expert_id, welcome_message, knowledge_base_ids, mcp_servers, "
-                "kind, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "published_expert_id, welcome_message, greeting, knowledge_base_ids, "
+                "mcp_servers, kind, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     agent_id,
                     user_id,
@@ -174,6 +177,7 @@ class AgentRepo:
                     skill_package_ids,
                     published_expert_id,
                     welcome_message,
+                    greeting,
                     knowledge_base_ids,
                     mcp_servers,
                     agent_kind,
@@ -284,6 +288,7 @@ class AgentRepo:
         skill_package_ids: str | None | object = UNSET,
         published_expert_id: str | None | object = UNSET,
         welcome_message: str | None | object = UNSET,
+        greeting: str | None | object = UNSET,
         knowledge_base_ids: str | None | object = UNSET,
         mcp_servers: str | None | object = UNSET,
     ) -> None:
@@ -303,6 +308,7 @@ class AgentRepo:
                 ("skill_package_ids", skill_package_ids),
                 ("published_expert_id", published_expert_id),
                 ("welcome_message", welcome_message),
+                ("greeting", greeting),
                 ("knowledge_base_ids", knowledge_base_ids),
                 ("mcp_servers", mcp_servers),
             ]

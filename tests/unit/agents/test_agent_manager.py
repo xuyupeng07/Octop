@@ -633,15 +633,38 @@ def test_format_agent_start_error_unknown_passthrough() -> None:
     assert format_agent_start_error(exc) == "disk full"
 
 
+def test_build_harness_config_adds_company_context_tools_and_middleware(
+    manager: AgentManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from octop.infra.agents.middleware.company_context import CompanyContextMiddleware
+
+    monkeypatch.setattr(
+        "octop_harness.middleware.bootstrap.bootstrap_marker_exists",
+        lambda *args, **kwargs: True,
+    )
+    cfg = manager._build_harness_config(_row(config_json=json.dumps(_MEMORY_OFF)))
+    tool_names = {str(getattr(tool, "name", "")) for tool in (cfg.tools or [])}
+    assert {
+        "company_context_read",
+        "company_context_write",
+        "company_context_delete",
+    } <= tool_names
+    assert any(isinstance(item, CompanyContextMiddleware) for item in (cfg.middleware or []))
+    # Context is appended at model-call time, never baked into the compiled prompt.
+    assert "<company_context>" not in (cfg.system_prompt or "")
+
+
 @pytest.mark.parametrize("key", ["memory_capture_enabled", "memory_recall_inject_enabled"])
 @pytest.mark.parametrize("enabled", [False, True])
-def test_memory_runtime_switches_reach_harness_config(
+def test_memory_runtime_switches_are_forced_off_in_harness_config(
     manager: AgentManager, key: str, enabled: bool
 ) -> None:
     memory = {key: enabled}
     assert _memory_extract_settings({"memory": memory}) == memory
     cfg = manager._build_harness_config(_row(config_json=json.dumps({"memory": memory})))
-    assert getattr(cfg, key) is enabled
+    # Structured memory is globally disabled; stored switches cannot turn it back on.
+    assert getattr(cfg, key) is False
+    assert cfg.memory_enabled is False
 
 
 @pytest.mark.parametrize("key", ["memory_capture_enabled", "memory_recall_inject_enabled"])
@@ -932,6 +955,9 @@ def test_build_harness_config_includes_cronjob_tools_when_cron_manager_set(
         "cronjob_delete",
         "cronjob_run_now",
         "search_knowledge",
+        "company_context_read",
+        "company_context_write",
+        "company_context_delete",
     }
 
 
@@ -942,7 +968,12 @@ def test_build_harness_config_includes_search_knowledge_without_cron(
 
     cfg = manager._build_harness_config(_row(agent_id="AGT001"))
     assert cfg.tools is not None
-    assert {t.name for t in cfg.tools} == {"search_knowledge"}
+    assert {t.name for t in cfg.tools} == {
+        "search_knowledge",
+        "company_context_read",
+        "company_context_write",
+        "company_context_delete",
+    }
     assert any(isinstance(item, KnowledgeSearchHintMiddleware) for item in (cfg.middleware or []))
 
 
@@ -1101,7 +1132,7 @@ def _fs_backend(ws: Path) -> dict[str, str]:
     return {"type": "filesystem", "root_dir": str(ws), "virtual_mode": False}
 
 
-def test_build_harness_config_suppresses_system_prompt_while_bootstrap_pending(
+def test_build_harness_config_suppresses_persona_while_bootstrap_pending(
     manager: AgentManager,
 ) -> None:
     from dataclasses import replace
@@ -1114,7 +1145,11 @@ def test_build_harness_config_suppresses_system_prompt_while_bootstrap_pending(
         config_json=json.dumps({"backend": _fs_backend(ws)}),
     )
     cfg = manager._build_harness_config(row)
-    assert cfg.system_prompt is None
+    # Persona stays suppressed during bootstrap, but the delivery contract is
+    # runtime-owned and must still be present for the first turn.
+    assert cfg.system_prompt is not None
+    assert "MBTI persona prompt" not in cfg.system_prompt
+    assert "## 交付文件" in cfg.system_prompt or "## Deliverable files" in cfg.system_prompt
     assert cfg.memory == ()
 
 
@@ -1169,7 +1204,8 @@ def test_build_harness_config_keeps_system_prompt_after_bootstrap(
         config_json=json.dumps({"backend": _fs_backend(ws)}),
     )
     cfg = manager._build_harness_config(row)
-    assert cfg.system_prompt == "MBTI persona prompt"
+    assert cfg.system_prompt.startswith("MBTI persona prompt")
+    assert "## 交付文件" in cfg.system_prompt or "## Deliverable files" in cfg.system_prompt
 
 
 def test_bootstrap_complete_defers_graph_refresh(manager: AgentManager) -> None:
@@ -1185,7 +1221,8 @@ def test_bootstrap_complete_defers_graph_refresh(manager: AgentManager) -> None:
 
     manager._mark_bootstrap_graph_refresh_pending(agent_id, agent)
 
-    assert cfg.system_prompt == "Persona from DB"
+    assert cfg.system_prompt.startswith("Persona from DB")
+    assert "## 交付文件" in cfg.system_prompt or "## Deliverable files" in cfg.system_prompt
     assert cfg.memory is None
     agent._init_graph.assert_not_called()
     assert agent_id in manager._bootstrap_graph_refresh_pending
@@ -1721,7 +1758,8 @@ def test_build_harness_config_keeps_fs_permissions_for_local_shell_guard(
 def test_build_harness_config_without_default_model(manager: AgentManager) -> None:
     cfg = manager._build_harness_config(_row())
     assert cfg.name == "agent_01AGENT"
-    assert cfg.system_prompt is None
+    assert cfg.system_prompt is not None
+    assert "## 交付文件" in cfg.system_prompt or "## Deliverable files" in cfg.system_prompt
     assert cfg.backend == _expected_default_backend(manager, "01AGENT")
 
 
@@ -3227,6 +3265,9 @@ def test_memory_extract_settings_preserves_zero_retries() -> None:
     assert _memory_extract_settings({"memory": memory}, supported_fields=frozenset()) == {}
 
 
+@pytest.mark.skip(
+    reason="structured memory is disabled globally; restore is a legacy data-recovery path"
+)
 @pytest.mark.asyncio
 @pytest.mark.parametrize("legacy_runtime", [False, True])
 async def test_restore_respects_runtime_capability_and_expert_scope(

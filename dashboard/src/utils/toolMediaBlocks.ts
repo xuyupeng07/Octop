@@ -7,6 +7,11 @@ import {
   stripVirtualWorkspaceRoot,
   toWorkspaceApiPath,
 } from "./workspaceIoPath";
+import {
+  agentHomeTail,
+  canonicalWorkspacePath,
+  splitAgentHomePath,
+} from "./agentHomePath";
 
 export type ToolMediaItem = {
   url: string;
@@ -14,6 +19,31 @@ export type ToolMediaItem = {
   kind: "image" | "video";
   mimeType?: string;
 };
+
+/**
+ * Tools allowed to deliver media into the chat bubble.
+ *
+ * Mirrors ``MEDIA_PUSH_TOOL_BASES`` in the backend so the dashboard never
+ * promotes an ``ls``/``grep``/``read_file`` path into a file card.
+ */
+const MEDIA_DELIVERY_TOOL_BASES = new Set([
+  "send_file",
+  "send_file_to_user",
+  "desktop_screenshot",
+  "mobile_screenshot",
+  "generate_image",
+  "generate_video",
+]);
+
+function toolBaseName(name: string | undefined): string {
+  const trimmed = (name ?? "").trim();
+  const slash = trimmed.lastIndexOf("/");
+  return (slash >= 0 ? trimmed.slice(slash + 1) : trimmed).toLowerCase();
+}
+
+export function isMediaDeliveryTool(name: string | undefined): boolean {
+  return MEDIA_DELIVERY_TOOL_BASES.has(toolBaseName(name));
+}
 
 export function isFileMediaUrl(url: string): boolean {
   const trimmed = url.trim();
@@ -119,22 +149,10 @@ export function toMediaPreviewSource(
 
   // Workspace UI: leading ``/`` is workspace-relative.
   if (options?.fromWorkspace) {
-    const agentId = options?.agentId?.replace(/\\/g, "/") ?? "";
-    const lower = posix.toLowerCase();
-    if (agentId) {
-      const idLower = agentId.toLowerCase();
-      for (const marker of [
-        `/.octop/agents/${idLower}/`,
-        `.octop/agents/${idLower}/`,
-      ]) {
-        const idx = lower.lastIndexOf(marker);
-        if (idx >= 0) {
-          return posix.slice(idx + marker.length);
-        }
-      }
-    }
-    const anyAgent = posix.match(/(?:^|\/)\.octop\/agents\/[^/]+\/(.+)$/i);
-    if (anyAgent?.[1]) return anyAgent[1];
+    const homeTail = agentHomeTail(posix, options?.agentId);
+    if (homeTail) return homeTail;
+    const anyHome = splitAgentHomePath(posix);
+    if (anyHome?.relPath) return anyHome.relPath;
     const stripped = stripVirtualWorkspaceRoot(posix);
     if (stripped !== posix) return stripped;
     return posix.replace(/^\/+/, "") || ".";
@@ -200,10 +218,11 @@ function parseAgentMediaUrl(
 /**
  * Stable identity for a file card: the workspace path it points at.
  *
- * One delivery reaches the dashboard under different URLs — a tool-result
- * ``file`` block builds ``workspace/download``, while a streamed ``attachment``
- * frame may carry ``media/preview`` or a different spelling of the same path.
- * Compare resolved paths, not raw URLs. Opaque sources (``data:``, plain
+ * One delivery reaches the dashboard under different URLs and spellings — a
+ * tool-result ``file`` block builds ``workspace/download`` from a host-absolute
+ * path while a streamed ``attachment`` frame may carry ``media/preview`` or the
+ * workspace-relative path. Compare the canonical workspace path, not the raw
+ * URL, so the file shows one card. Opaque sources (``data:``, plain
  * ``http(s)``) keep the URL as their key.
  */
 export function fileMediaKey(url: string): string {
@@ -212,19 +231,22 @@ export function fileMediaKey(url: string): string {
   if (isDataUrl(trimmed)) return `data:${trimmed}`;
   const resolved = parseAgentMediaUrl(trimmed);
   if (resolved) {
-    return `path:${resolved.agentId}:${resolved.path.replace(/\\/g, "/")}`;
+    return `path:${resolved.agentId}:${canonicalWorkspacePath(
+      resolved.path,
+      resolved.agentId,
+    )}`;
   }
   return `url:${trimmed}`;
 }
 
-/** Collapse media entries that point at one URL (images / videos). */
+/**
+ * Collapse media entries that point at one workspace file.
+ *
+ * Images / videos / file cards all dedupe on ``fileMediaKey``: the same file
+ * delivered as relative and host-absolute paths collapses to one card.
+ */
 export function dedupeMediaByUrl<T extends { url: string }>(items: T[]): T[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    if (seen.has(item.url)) return false;
-    seen.add(item.url);
-    return true;
-  });
+  return dedupeByFileKey(items);
 }
 
 /**
@@ -235,9 +257,13 @@ export function dedupeMediaByUrl<T extends { url: string }>(items: T[]): T[] {
  * ``fileMediaKey`` so a file shows one card per turn.
  */
 export function dedupeFileCards<T extends { url: string }>(files: T[]): T[] {
+  return dedupeByFileKey(files);
+}
+
+function dedupeByFileKey<T extends { url: string }>(items: T[]): T[] {
   const seen = new Set<string>();
-  return files.filter((file) => {
-    const key = fileMediaKey(file.url);
+  return items.filter((item) => {
+    const key = fileMediaKey(item.url);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -259,10 +285,9 @@ export function toWorkspaceRel(rawPath: string): string {
   return stripVirtualWorkspaceRoot(p).replace(/^\/+/, "");
 }
 
-/** Read agent id embedded in ``…/agents/{id}/…`` workspace paths. */
+/** Read the agent id embedded in an agent-home path (owner or viewer layout). */
 export function agentIdFromWorkspacePath(path: string): string | null {
-  const match = path.match(/\/agents\/([A-Z0-9]+)\//i);
-  return match?.[1] ?? null;
+  return splitAgentHomePath(path)?.agentId ?? null;
 }
 
 /**
@@ -635,7 +660,9 @@ export function parseStructuredToolOutput(
           feedback,
         };
       }
-      return fallbackTextToolMedia(rawOutput, agentId);
+      // Structured payload without media blocks: show its text, but never
+      // guess that a path mentioned inside it is a produced file.
+      return { images: [], videos: [], files: [], textOutput: rawOutput };
     }
 
     const images: ToolMediaItem[] = [];
@@ -739,12 +766,6 @@ export function parseStructuredToolOutput(
     }
 
     const textOutput = textParts.join("\n").trim();
-    if (images.length === 0 && agentId && textOutput) {
-      const path = extractImagePathFromText(textOutput);
-      if (path) {
-        images.push(imageItemFromPath(agentId, path));
-      }
-    }
 
     return {
       images,
@@ -754,74 +775,9 @@ export function parseStructuredToolOutput(
       feedback,
     };
   } catch {
-    return fallbackTextToolMedia(rawOutput, agentId);
+    // Plain-text tool output (ls, grep, execute, …) is not a media delivery.
+    return { images: [], videos: [], files: [], textOutput: rawOutput };
   }
-}
-
-const IMAGE_EXT = "(?:png|jpe?g|gif|webp|bmp|svg)";
-
-/** Pull a filesystem image path from plain tool output (browser screenshot, send_file). */
-export function extractImagePathFromText(text: string): string | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-
-  const patterns = [
-    new RegExp(
-      `(?:saved to|written to|file(?:\\s+path)?[:\\s]+)\\s*([^\\s(]+\\.${IMAGE_EXT})`,
-      "i",
-    ),
-    new RegExp(`(file://[^\\s"'()]+\\.${IMAGE_EXT})`, "i"),
-    new RegExp(`(/[^\\s"'()]+/outbound/[^\\s"'()]+\\.${IMAGE_EXT})`, "i"),
-    new RegExp(`(/Users/[^\\s"'()]+\\.${IMAGE_EXT})`, "i"),
-    new RegExp(`(/tmp/[^\\s"'()]+\\.${IMAGE_EXT})`, "i"),
-  ];
-
-  for (const re of patterns) {
-    const match = trimmed.match(re);
-    if (match?.[1]) return match[1];
-  }
-  return null;
-}
-
-/** Read ``file_path`` / ``path`` from tool-call JSON arguments. */
-export function extractImagePathFromToolArgs(
-  argumentsJson: string | undefined,
-): string | null {
-  if (!argumentsJson?.trim()) return null;
-  try {
-    const args = JSON.parse(argumentsJson) as Record<string, unknown>;
-    const candidates = [args.file_path, args.path, args.filepath, args.source];
-    for (const raw of candidates) {
-      if (typeof raw !== "string" || !raw.trim()) continue;
-      if (new RegExp(`\\.${IMAGE_EXT}$`, "i").test(raw.trim())) {
-        return raw.trim();
-      }
-    }
-  } catch {
-    const match = argumentsJson.match(
-      /"(?:file_path|path|filepath)"\s*:\s*"([^"]+\.(?:png|jpe?g|gif|webp|bmp|svg))"/i,
-    );
-    if (match?.[1]) return match[1];
-  }
-  return null;
-}
-
-function imageItemFromPath(
-  chatAgentId: string,
-  rawPath: string,
-): ToolMediaItem {
-  const agentId = resolveMediaAgentId(chatAgentId, rawPath);
-  // Absolute → file:// absolute; relative → relative. No path rewriting.
-  const source = rawPath.startsWith("file://")
-    ? rawPath
-    : rawPath.startsWith("/")
-    ? `file://${rawPath}`
-    : rawPath;
-  return {
-    url: agentMediaPreviewUrl(agentId, source, guessImageMime(rawPath)),
-    filename: rawPath.split("/").filter(Boolean).pop(),
-    kind: "image",
-  };
 }
 
 function withCanonicalUrls(
@@ -833,21 +789,6 @@ function withCanonicalUrls(
     ...item,
     url: canonicalizeMediaApiUrl(item.url, chatAgentId),
   }));
-}
-
-/** When tool output is plain text (e.g. browser screenshot summary), infer image path. */
-function fallbackTextToolMedia(
-  rawOutput: string,
-  agentId?: string | null,
-): StructuredToolMedia {
-  const images: ToolMediaItem[] = [];
-  if (agentId) {
-    const path = extractImagePathFromText(rawOutput);
-    if (path) {
-      images.push(imageItemFromPath(agentId, path));
-    }
-  }
-  return { images, videos: [], files: [], textOutput: rawOutput };
 }
 
 export function collectToolMediaFromOutput(
@@ -881,30 +822,15 @@ export function collectToolMediaFromToolData(
   videos: ToolMediaItem[];
   files: Array<{ url: string; filename?: string }>;
 } {
-  const fromOutput = collectToolMediaFromOutput(toolData?.output, agentId);
+  // Only delivery tools may turn a tool result into chat media.  Listing or
+  // reading a path (ls, grep, read_file, execute) is not a delivery.
+  const delivers = isMediaDeliveryTool(toolData?.name);
+  const fromOutput = delivers
+    ? collectToolMediaFromOutput(toolData?.output, agentId)
+    : { images: [], videos: [], files: [] };
   const images = [...fromOutput.images];
   const videos = [...fromOutput.videos];
   const files = [...fromOutput.files];
-
-  if (agentId && toolData) {
-    const argPath = extractImagePathFromToolArgs(toolData.arguments);
-    if (argPath) {
-      const already = images.some(
-        (img) => img.filename === argPath.split("/").pop(),
-      );
-      if (!already) {
-        images.push(imageItemFromPath(agentId, argPath));
-      }
-    }
-    if (
-      images.length === 0 &&
-      toolData.output &&
-      /send[_-]?file/i.test(toolData.name || "")
-    ) {
-      const outPath = extractImagePathFromText(toolData.output);
-      if (outPath) images.push(imageItemFromPath(agentId, outPath));
-    }
-  }
 
   for (const att of attachments || []) {
     if (!att.url) continue;

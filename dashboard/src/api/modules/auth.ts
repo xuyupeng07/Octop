@@ -63,6 +63,8 @@ export interface OctopUser {
   /** Role-template public id: admin | user | custom ULID. */
   role: string;
   display_name: string | null;
+  /** Mobile phone number; required at invite registration. */
+  phone?: string | null;
   locale: string;
   /** Module permission keys; admin responses include the full catalog. */
   permissions?: string[];
@@ -614,11 +616,14 @@ export const authApi = {
       }),
     }),
 
-  /** Update the current user's display name (PATCH /auth/me). */
-  updateProfile: (displayName: string | null) =>
+  /** Update the current user's display name and phone (PATCH /auth/me). */
+  updateProfile: (displayName: string | null, phone?: string | null) =>
     request<OctopUser>("/auth/me", {
       method: "PATCH",
-      body: JSON.stringify({ display_name: displayName }),
+      body: JSON.stringify({
+        display_name: displayName,
+        ...(phone === undefined ? {} : { phone }),
+      }),
     }),
 
   /** Choose a preset icon. Null restores the built-in default and clears an upload. */

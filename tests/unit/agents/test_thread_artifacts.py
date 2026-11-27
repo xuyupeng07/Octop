@@ -75,11 +75,9 @@ def test_normalize_artifact_path_absolute_passthrough_relative_joins_workspace(
     ws = _ws(tmp_path)
     abs_path = str((ws / "docs" / "note.md").as_posix())
     assert normalize_artifact_path(abs_path, ws) == abs_path
-    # Absolute-looking paths are stored as-is (no rewrite).
-    assert (
-        normalize_artifact_path("/.octop/agents/main/skills/env-reader/SKILL.md", ws)
-        == "/.octop/agents/main/skills/env-reader/SKILL.md"
-    )
+    # Host-absolute paths outside the workspace are stored as-is (no rewrite).
+    outside = "/home/me/Desktop/deliverables/report.md"
+    assert normalize_artifact_path(outside, ws) == outside
     assert normalize_artifact_path("outbound/screenshots/harness.png", ws) == str(
         (ws / "outbound/screenshots/harness.png").as_posix()
     )
@@ -94,19 +92,98 @@ def test_artifact_path_allowed_rejects_builtin_and_extensionless() -> None:
     assert not artifact_path_allowed("")
 
 
+def test_artifact_path_allowed_rejects_workspace_state(tmp_path: Path) -> None:
+    ws = _ws(tmp_path)
+    marker = str((ws / ".octop" / ".bootstrapped").as_posix())
+    assert not artifact_path_allowed(marker)
+    assert not artifact_path_allowed(".octop/.bootstrapped")
+    assert not artifact_path_allowed(str((ws / ".bootstrapped").as_posix()))
+    # Shared-expert viewer workspace: ``.users/<agent>/<user>/.octop/...``.
+    viewer = tmp_path / ".octop" / "agents" / ".users" / "ABC123" / "3"
+    assert not artifact_path_allowed(str((viewer / ".octop" / ".bootstrapped").as_posix()))
+    # A normal output next to the state dir stays a deliverable.
+    assert artifact_path_allowed(str((ws / "outbound" / "a.md").as_posix()))
+
+
+def test_artifact_path_allowed_rejects_definition_and_system_paths(
+    tmp_path: Path,
+) -> None:
+    ws = _ws(tmp_path)
+    for rel in (
+        "skills/demo/SKILL.md",
+        "agents/helper/SKILL.md",
+        "sessions/logs.jsonl",
+        "subagents/helper.md",
+        "shared/brief.md",
+        "teachers/method.md",
+        "pinyu/方法论.md",
+        "SOUL.md",
+        "AGENTS.md",
+        "MEMORY.md",
+        "manifest.json",
+        ".env",
+        "memory.sqlite",
+        "checkpoints.sqlite",
+        "../outside.md",
+    ):
+        assert not artifact_path_allowed(str((ws / rel).as_posix())), rel
+    # The viewer-owned company archive is a real deliverable.
+    assert artifact_path_allowed(str((ws / "pinyu" / "企业档案.md").as_posix()))
+    assert artifact_path_allowed(str((ws / "output" / "brief.md").as_posix()))
+
+
+def test_normalize_artifact_path_rejects_definition_and_system_paths(
+    tmp_path: Path,
+) -> None:
+    ws = _ws(tmp_path)
+    for rel in (
+        "skills/demo/SKILL.md",
+        "agents/helper/SKILL.md",
+        "sessions/logs.jsonl",
+        "subagents/helper.md",
+        "shared/brief.md",
+        "teachers/method.md",
+        "pinyu/方法论.md",
+        "MEMORY.md",
+        ".env",
+        "../outside.md",
+    ):
+        assert normalize_artifact_path(rel, ws) == "", rel
+        assert normalize_artifact_path(str((ws / rel).as_posix()), ws) == "", rel
+    assert normalize_artifact_path("pinyu/企业档案.md", ws) == str(
+        (ws / "pinyu/企业档案.md").as_posix()
+    )
+
+
 def test_artifacts_for_response_upgrades_legacy_relative_paths(tmp_path: Path) -> None:
     ws = _ws(tmp_path)
     abs_path = str((ws / "docs" / "a.md").as_posix())
+    outside = "/home/me/Desktop/deliverables/report.md"
     out = artifacts_for_response(
-        ["docs/a.md", abs_path, "/.octop/agents/main/skills/x.md"],
+        ["docs/a.md", abs_path, outside],
         ws,
         default_agent_id="host",
     )
     # Relative upgrades to workspace abs; identical abs dedupes; other abs kept.
     assert out == [
         ThreadArtifact(path=str((ws / "docs/a.md").as_posix()), agent_id="host"),
-        ThreadArtifact(path="/.octop/agents/main/skills/x.md", agent_id="host"),
+        ThreadArtifact(path=outside, agent_id="host"),
     ]
+
+
+def test_artifacts_for_response_drops_definition_paths(tmp_path: Path) -> None:
+    ws = _ws(tmp_path)
+    keep = ThreadArtifact(path="outbound/a.md", agent_id="ABC123")
+    stale = [
+        ThreadArtifact(path=str((ws / rel).as_posix()), agent_id="ABC123")
+        for rel in (
+            "skills/demo/SKILL.md",
+            "subagents/helper.md",
+            "pinyu/方法论.md",
+            "MEMORY.md",
+        )
+    ]
+    assert artifacts_for_response([*stale, keep], ws, default_agent_id="ABC123") == [keep]
 
 
 def test_artifacts_for_response_keeps_producer_path_without_host_join(
@@ -119,6 +196,75 @@ def test_artifacts_for_response_keeps_producer_path_without_host_join(
         default_agent_id="host",
     )
     assert out == [ThreadArtifact(path="outbound/a.md", agent_id="member-a")]
+
+
+def test_artifact_path_allowed_rejects_viewer_definition_paths(tmp_path: Path) -> None:
+    viewer = tmp_path / ".octop" / "agents" / ".users" / "ABC123" / "3"
+    for rel in (
+        "skills/demo/SKILL.md",
+        "subagents/helper.md",
+        "shared/brief.md",
+        "teachers/method.md",
+        "pinyu/方法论.md",
+        "MEMORY.md",
+    ):
+        assert not artifact_path_allowed(str((viewer / rel).as_posix())), rel
+    # A real deliverable in the same viewer workspace stays allowed.
+    assert artifact_path_allowed(str((viewer / "generated" / "a.md").as_posix()))
+
+
+def test_artifact_path_allowed_uses_innermost_agent_home() -> None:
+    nested = "/srv/root/Users/me/.octop/agents/main/Users/me/.octop/agents/main"
+    assert artifact_path_allowed(f"{nested}/generated/a.md")
+    assert not artifact_path_allowed(f"{nested}/skills/demo/SKILL.md")
+
+
+def test_artifacts_for_response_dedupes_viewer_home_and_relative(
+    tmp_path: Path,
+) -> None:
+    ws = tmp_path / ".octop" / "agents" / ".users" / "ABC123" / "3"
+    abs_path = (ws / "generated" / "简介.md").as_posix()
+    out = artifacts_for_response(
+        [
+            ThreadArtifact(path="generated/简介.md", agent_id="ABC123"),
+            ThreadArtifact(path=abs_path, agent_id="ABC123"),
+        ],
+        ws,
+        default_agent_id="ABC123",
+    )
+    assert out == [ThreadArtifact(path="generated/简介.md", agent_id="ABC123")]
+
+
+def test_artifacts_for_response_keeps_distinct_viewer_files(
+    tmp_path: Path,
+) -> None:
+    ws = tmp_path / ".octop" / "agents" / ".users" / "ABC123" / "3"
+    out = artifacts_for_response(
+        [
+            ThreadArtifact(path=(ws / "generated" / "a.md").as_posix(), agent_id="ABC123"),
+            ThreadArtifact(path=(ws / "generated" / "b.md").as_posix(), agent_id="ABC123"),
+        ],
+        ws,
+        default_agent_id="ABC123",
+    )
+    assert len(out) == 2
+
+
+def test_artifacts_for_response_drops_viewer_state_outside_workspace(
+    tmp_path: Path,
+) -> None:
+    """A viewer-workspace definition file is state, even when the response is
+    built for a different (owner) workspace dir."""
+    owner_ws = _ws(tmp_path)
+    viewer_state = (
+        tmp_path / ".octop" / "agents" / ".users" / "ABC123" / "3" / "skills" / "demo" / "SKILL.md"
+    )
+    out = artifacts_for_response(
+        [ThreadArtifact(path=viewer_state.as_posix(), agent_id="ABC123")],
+        owner_ws,
+        default_agent_id="ABC123",
+    )
+    assert out == []
 
 
 def test_thread_artifacts_payload_has_legacy_and_refs(tmp_path: Path) -> None:
@@ -141,6 +287,30 @@ def test_thread_artifacts_payload_has_legacy_and_refs(tmp_path: Path) -> None:
         {"path": "outbound/a.md", "agent_id": "member-a"},
         {"path": str((ws / "docs/b.md").as_posix()), "agent_id": "host"},
     ]
+
+
+def test_extract_artifact_paths_skips_internal_paths(tmp_path: Path) -> None:
+    ws = _ws(tmp_path)
+    marker = str((ws / ".octop" / ".bootstrapped").as_posix())
+    for rel_or_abs in (marker, ".octop/.bootstrapped", "skills/demo/SKILL.md"):
+        assert (
+            extract_artifact_paths(
+                tool_name="write_file",
+                args={"path": rel_or_abs},
+                workspace_dir=ws,
+            )
+            == []
+        )
+
+
+def test_artifacts_for_response_drops_stale_workspace_state(tmp_path: Path) -> None:
+    ws = _ws(tmp_path)
+    stale = ThreadArtifact(
+        path=str((ws / ".octop" / ".bootstrapped").as_posix()),
+        agent_id="ABC123",
+    )
+    keep = ThreadArtifact(path="outbound/a.md", agent_id="ABC123")
+    assert artifacts_for_response([stale, keep], ws, default_agent_id="ABC123") == [keep]
 
 
 def test_extract_from_write_file_args(tmp_path: Path) -> None:
@@ -236,7 +406,7 @@ def test_middleware_records_absolute_write_as_is(tmp_path: Path) -> None:
     ws = _ws(tmp_path)
     store = _FakeThreads()
     mw = ThreadArtifactsMiddleware(thread_repo=store, workspace_dir=ws)
-    abs_path = "/.octop/agents/main/skills/env-reader/SKILL.md"
+    abs_path = "/Users/me/Desktop/deliverables/report.docx"
     request = _request("write_file", {"path": abs_path})
     with patch(
         "octop.infra.agents.middleware.thread_artifacts.current_thread_id",

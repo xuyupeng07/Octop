@@ -37,6 +37,7 @@ export interface InviteRedeemBody {
   code: string;
   username: string;
   password: string;
+  phone: string;
   display_name?: string | null;
   email?: string | null;
 }
@@ -50,6 +51,7 @@ export interface InviteRedeemResponse {
     username: string;
     role: string;
     display_name: string | null;
+    phone: string | null;
     locale: string;
     permissions?: string[];
   };

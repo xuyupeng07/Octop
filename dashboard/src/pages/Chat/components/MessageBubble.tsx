@@ -22,6 +22,8 @@ import {
   Settings,
   GitFork,
   PanelRight,
+  ThumbsUp,
+  ThumbsDown,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -32,6 +34,11 @@ import UserMessageComposerTags, {
   type ComposerTagLookups,
 } from "./UserMessageComposerTags";
 import { deriveMessageContent } from "../utils/messageContent";
+import {
+  readMessageFeedback,
+  writeMessageFeedback,
+  type MessageFeedback,
+} from "../utils/messageFeedback";
 import { inferKindFromNameAndMime } from "../utils/chatAttachments";
 import { ChatMediaPlayer } from "./ChatMediaPlayer";
 import { useAuthImageSrc } from "../../../hooks/useAuthImageSrc";
@@ -95,6 +102,7 @@ import {
   useToolPluginIndexVersion,
 } from "../../../plugins/toolRenderers/toolPluginIndex";
 import { useChatToolDock } from "../ChatToolDockContext";
+import { useChatFilePreview } from "../ChatFilePreviewContext";
 import { useToolUiDockButtonStyle } from "../hooks/useToolUiDockButtonStyle";
 import type { ParsedToolOutput } from "../../../plugins/toolRenderers/types";
 import type { ToolRendererRegistration } from "../../../plugins/toolRenderers/types";
@@ -134,46 +142,6 @@ function formatElapsedSeconds(durationMs: number | undefined): string | null {
   }
   const seconds = durationMs / 1000;
   return seconds < 10 ? seconds.toFixed(1) : String(Math.round(seconds));
-}
-
-function formatTokenUsage(
-  usage: ChatMessage["usage"],
-  labels: {
-    input: string;
-    output: string;
-    total: string;
-    cacheHit: string;
-    decisionSaved: string;
-  },
-): string[] {
-  if (!usage) return [];
-
-  const parts: string[] = [];
-  if (typeof usage.input_tokens === "number") {
-    parts.push(`${usage.input_tokens} ${labels.input}`);
-  }
-  if (
-    typeof usage.cache_read_tokens === "number" &&
-    usage.cache_read_tokens > 0
-  ) {
-    const percent =
-      typeof usage.input_tokens === "number" && usage.input_tokens > 0
-        ? ` (${Math.round(
-            (usage.cache_read_tokens / usage.input_tokens) * 100,
-          )}%)`
-        : "";
-    parts.push(`${usage.cache_read_tokens} ${labels.cacheHit}${percent}`);
-  }
-  if (typeof usage.output_tokens === "number") {
-    parts.push(`${usage.output_tokens} ${labels.output}`);
-  }
-  if (typeof usage.total_tokens === "number") {
-    parts.push(`${usage.total_tokens} ${labels.total}`);
-  }
-  if (typeof usage.decision_saved === "number" && usage.decision_saved > 0) {
-    parts.push(`${usage.decision_saved} ${labels.decisionSaved}`);
-  }
-  return parts;
 }
 
 function formatErrorDebugTags(errorInfo: ChatMessage["errorInfo"]): string[] {
@@ -359,12 +327,15 @@ function MsgActionButton({
   className,
   onClick,
   disabled,
+  pressed,
   children,
 }: {
   label: string;
   className?: string;
   onClick?: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
+  /** Toggle state for feedback buttons. */
+  pressed?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -376,6 +347,7 @@ function MsgActionButton({
           disabled={disabled}
           type="button"
           aria-label={label}
+          aria-pressed={pressed}
         >
           {children}
         </button>
@@ -384,7 +356,13 @@ function MsgActionButton({
   );
 }
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({
+  text,
+  iconSize = 14,
+}: {
+  text: string;
+  iconSize?: number;
+}) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
@@ -406,8 +384,57 @@ function CopyButton({ text }: { text: string }) {
       className={styles.msgCopyBtn}
       onClick={handleCopy}
     >
-      {copied ? <Check size={14} /> : <Copy size={14} />}
+      {copied ? <Check size={iconSize} /> : <Copy size={iconSize} />}
     </MsgActionButton>
+  );
+}
+
+function FeedbackButtons({ messageId }: { messageId: string }) {
+  const { t } = useTranslation();
+  const [feedback, setFeedback] = useState<MessageFeedback | null>(() =>
+    readMessageFeedback(messageId),
+  );
+
+  const vote = useCallback(
+    (next: MessageFeedback) => {
+      const value = feedback === next ? null : next;
+      setFeedback(value);
+      writeMessageFeedback(messageId, value);
+    },
+    [feedback, messageId],
+  );
+
+  return (
+    <>
+      <MsgActionButton
+        label={t("chat.like", "有帮助")}
+        className={cx(
+          styles.msgActionBtn,
+          feedback === "up" && styles.msgActionBtnActive,
+        )}
+        onClick={() => vote("up")}
+        pressed={feedback === "up"}
+      >
+        <ThumbsUp
+          size={16}
+          fill={feedback === "up" ? "currentColor" : "none"}
+        />
+      </MsgActionButton>
+      <MsgActionButton
+        label={t("chat.dislike", "没帮助")}
+        className={cx(
+          styles.msgActionBtn,
+          feedback === "down" && styles.msgActionBtnDanger,
+        )}
+        onClick={() => vote("down")}
+        pressed={feedback === "down"}
+      >
+        <ThumbsDown
+          size={16}
+          fill={feedback === "down" ? "currentColor" : "none"}
+        />
+      </MsgActionButton>
+    </>
   );
 }
 
@@ -653,6 +680,7 @@ function MessageBubble({
     ? user?.avatar_icon
     : message.author?.avatarIcon;
   const { agents, activeAgent } = useAgent();
+  const filePreview = useChatFilePreview();
   const isTeamRoom = isTeamAgent(activeAgent);
   const speakerId =
     rewritePeerSpeakerId(
@@ -704,22 +732,11 @@ function MessageBubble({
     el.style.height = "auto";
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 120), 360)}px`;
   }, [isEditing, editText]);
-  const usageParts = useMemo(
-    () =>
-      formatTokenUsage(message.usage, {
-        input: t("chatUsage.input"),
-        output: t("chatUsage.output"),
-        total: t("chatUsage.total"),
-        cacheHit: t("chatUsage.cacheHit"),
-        decisionSaved: t("chatUsage.decisionSaved"),
-      }),
-    [message.usage, t],
-  );
+  // Turn latency only — token/cache counts are deliberately not shown.
   const elapsedText = formatElapsedSeconds(message.durationMs);
-  const usageLine = [
-    elapsedText ? t("chatUsage.elapsed", { seconds: elapsedText }) : "",
-    ...usageParts,
-  ].filter(Boolean);
+  const usageLine = elapsedText
+    ? [t("chatUsage.elapsed", { seconds: elapsedText })]
+    : [];
   const errorDebugTags = useMemo(
     () => formatErrorDebugTags(message.errorInfo),
     [message.errorInfo],
@@ -866,6 +883,20 @@ function MessageBubble({
   const showSender =
     (isUser || groupPosition === "first" || groupPosition === "only") &&
     (isUser || showAvatar);
+  const showAssistantActions =
+    !isUser &&
+    !isStreaming &&
+    !hasToolData &&
+    Boolean(textContent || onRegenerate || onForkAssistantMessage);
+  const showMetaRow =
+    isLastInGroup &&
+    !hasToolData &&
+    (message.timestamp > 0 ||
+      usageLine.length > 0 ||
+      showAssistantActions ||
+      (isUser &&
+        !isEditing &&
+        Boolean(message.content || onEditUserMessage || message.steerPending)));
   const senderAvatar = !showSender ? null : isUser ? (
     <Tooltip title={userName || undefined} mouseEnterDelay={0.35}>
       <MessageSender
@@ -1113,6 +1144,16 @@ function MessageBubble({
                   <Markdown
                     content={textContent}
                     isStreaming={isStreaming}
+                    agentId={speakerId}
+                    onOpenArtifact={
+                      filePreview
+                        ? (target) =>
+                            filePreview.openFilePreview(
+                              target.relPath,
+                              target.agentId,
+                            )
+                        : undefined
+                    }
                     onRunShellCommand={onRunShellCommand}
                     shellCommandDisabled={shellCommandDisabled}
                     shellCommandDisabledTitle={shellCommandDisabledTitle}
@@ -1122,62 +1163,61 @@ function MessageBubble({
             )}
           </>
         )}
-        {/* Meta row: last-in-group only. User copy/edit sit left of the timestamp. */}
-        {isLastInGroup &&
-          !hasToolData &&
-          (message.timestamp > 0 ||
-            usageLine.length > 0 ||
-            (isUser &&
-              !isEditing &&
-              Boolean(
-                message.content || onEditUserMessage || message.steerPending,
-              ))) && (
-            <div
-              className={cx(
-                styles.msgMetaRow,
-                isUser && styles.msgMetaRowRight,
-              )}
-            >
-              {isUser &&
-                !isEditing &&
-                (message.content ||
-                  onEditUserMessage ||
-                  message.steerPending) && (
-                  <div className={styles.userMsgActions} role="group">
-                    {message.content ? (
-                      <CopyButton text={message.content} />
-                    ) : null}
-                    {onWithdrawSteer && message.steerPending ? (
-                      <MsgActionButton
-                        label={t("chat.steer.withdraw")}
-                        className={styles.msgActionBtn}
-                        onClick={() => onWithdrawSteer(message.id)}
-                      >
-                        <Undo2 size={14} />
-                      </MsgActionButton>
-                    ) : null}
-                    {onEditUserMessage ? (
-                      <MsgActionButton
-                        label={t("common.edit")}
-                        className={styles.msgActionBtn}
-                        onClick={() => {
-                          setEditText(message.content);
-                          setIsEditing(true);
-                        }}
-                      >
-                        <Pencil size={14} />
-                      </MsgActionButton>
-                    ) : null}
+        {/* Meta row: last-in-group only. Assistant actions lead; time/usage trail. */}
+        {showMetaRow && (
+          <div
+            className={cx(styles.msgMetaRow, isUser && styles.msgMetaRowRight)}
+          >
+            {isUser ? (
+              <>
+                {!isEditing &&
+                  (message.content ||
+                    onEditUserMessage ||
+                    message.steerPending) && (
+                    <div className={styles.userMsgActions} role="group">
+                      {message.content ? (
+                        <CopyButton text={message.content} />
+                      ) : null}
+                      {onWithdrawSteer && message.steerPending ? (
+                        <MsgActionButton
+                          label={t("chat.steer.withdraw")}
+                          className={styles.msgActionBtn}
+                          onClick={() => onWithdrawSteer(message.id)}
+                        >
+                          <Undo2 size={14} />
+                        </MsgActionButton>
+                      ) : null}
+                      {onEditUserMessage ? (
+                        <MsgActionButton
+                          label={t("common.edit")}
+                          className={styles.msgActionBtn}
+                          onClick={() => {
+                            setEditText(message.content);
+                            setIsEditing(true);
+                          }}
+                        >
+                          <Pencil size={14} />
+                        </MsgActionButton>
+                      ) : null}
+                    </div>
+                  )}
+                {message.timestamp > 0 && (
+                  <div className={cx(styles.msgTime, styles.msgTimeRight)}>
+                    {formatMessageTime(message.timestamp, serverTimezone)}
                   </div>
                 )}
-              {message.timestamp > 0 && (
-                <div
-                  className={cx(styles.msgTime, isUser && styles.msgTimeRight)}
-                >
-                  {formatMessageTime(message.timestamp, serverTimezone)}
-                  {!isUser && !isStreaming && speechText && (
-                    <>
-                      <CopyButton text={textContent} />
+              </>
+            ) : (
+              <>
+                {showAssistantActions ? (
+                  <div className={styles.assistantMsgActions} role="group">
+                    {!isError && textContent ? (
+                      <CopyButton text={textContent} iconSize={16} />
+                    ) : null}
+                    {!isError && textContent ? (
+                      <FeedbackButtons messageId={message.id} />
+                    ) : null}
+                    {!isError && speechText ? (
                       <MsgActionButton
                         label={t("voice.readAloud", "朗读")}
                         className={cx(
@@ -1190,40 +1230,52 @@ function MessageBubble({
                           speak(message.id, textContent);
                         }}
                       >
-                        <Volume2 size={13} />
+                        <Volume2 size={16} />
                       </MsgActionButton>
-                    </>
-                  )}
-                  {!isUser && !isStreaming && onRegenerate && (
-                    <MsgActionButton
-                      label={t("chat.regenerate", "重新生成")}
-                      className={styles.msgActionBtn}
-                      onClick={() => onRegenerate(message.id)}
-                    >
-                      <RotateCcw size={13} />
-                    </MsgActionButton>
-                  )}
-                  {!isUser && !isStreaming && onForkAssistantMessage && (
-                    <MsgActionButton
-                      label={
-                        forkDisabled && forkDisabledHint
-                          ? forkDisabledHint
-                          : t("chat.forkFromHere")
-                      }
-                      className={styles.msgActionBtn}
-                      onClick={() => onForkAssistantMessage(message.id)}
-                      disabled={forkDisabled}
-                    >
-                      <GitFork size={13} />
-                    </MsgActionButton>
-                  )}
-                </div>
-              )}
-              {usageLine.length > 0 && (
-                <div className={styles.msgUsage}>{usageLine.join(" / ")}</div>
-              )}
-            </div>
-          )}
+                    ) : null}
+                    {onRegenerate ? (
+                      <MsgActionButton
+                        label={t("chat.regenerate", "重新生成")}
+                        className={styles.msgActionBtn}
+                        onClick={() => onRegenerate(message.id)}
+                      >
+                        <RotateCcw size={16} />
+                      </MsgActionButton>
+                    ) : null}
+                    {onForkAssistantMessage ? (
+                      <MsgActionButton
+                        label={
+                          forkDisabled && forkDisabledHint
+                            ? forkDisabledHint
+                            : t("chat.forkFromHere")
+                        }
+                        className={styles.msgActionBtn}
+                        onClick={() => onForkAssistantMessage(message.id)}
+                        disabled={forkDisabled}
+                      >
+                        <GitFork size={16} />
+                      </MsgActionButton>
+                    ) : null}
+                  </div>
+                ) : null}
+                {(message.timestamp > 0 || usageLine.length > 0) && (
+                  <div className={styles.assistantMsgMeta}>
+                    {usageLine.length > 0 ? (
+                      <span className={styles.msgUsage}>
+                        {usageLine.join(" / ")}
+                      </span>
+                    ) : null}
+                    {message.timestamp > 0 ? (
+                      <span className={styles.msgTime}>
+                        {formatMessageTime(message.timestamp, serverTimezone)}
+                      </span>
+                    ) : null}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
       {isUser && senderAvatar ? (
         <div className={styles.avatarCol}>{senderAvatar}</div>

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -10,7 +10,10 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("react-router-dom", () => ({
-  useLocation: () => ({ pathname: state.pathname }),
+  useLocation: () => ({ pathname: state.pathname, search: "", hash: "" }),
+  UNSAFE_LocationContext: {
+    Provider: ({ children }: { children: ReactNode }) => children,
+  },
   useNavigate: () => state.navigate,
   Routes: ({ children }: { children: ReactNode }) => children,
   Route: ({ path, element }: { path: string; element: ReactNode }) =>
@@ -135,8 +138,10 @@ describe("左侧导航接缝", () => {
     render(<MainLayout />);
     const button = screen.getByRole("button", { name: "展开导航栏" });
     expect(button).toHaveAttribute("aria-expanded", "false");
+    // The shared edge control rotates one ChevronLeft instead of swapping
+    // icon components; the flipped class is what points it right.
     expect(button.querySelector("svg")?.getAttribute("class")).toContain(
-      "chevron-right",
+      "chevronFlipped",
     );
   });
 
@@ -147,5 +152,26 @@ describe("左侧导航接缝", () => {
     expect(
       screen.queryByRole("button", { name: /展开对话历史|收起对话历史/ }),
     ).toBeNull();
+  });
+
+  it("展开时接缝可拖动调整导航宽度", () => {
+    render(<MainLayout />);
+    const grip = screen.getByRole("separator", { name: "调整导航栏宽度" });
+    expect(grip).toHaveAttribute("aria-valuenow", "220");
+    expect(grip).toHaveAttribute("aria-valuemin", "200");
+    expect(grip).toHaveAttribute("aria-valuemax", "420");
+
+    fireEvent.keyDown(grip, { key: "ArrowRight" });
+    expect(grip).toHaveAttribute("aria-valuenow", "228");
+    expect(localStorage.getItem("octop:sidebar:width")).toBe("228");
+
+    fireEvent.doubleClick(grip);
+    expect(grip).toHaveAttribute("aria-valuenow", "220");
+  });
+
+  it("导航收起时接缝不再提供宽度拖拽", () => {
+    localStorage.setItem("octop:sidebar:collapsed", "true");
+    render(<MainLayout />);
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
   });
 });

@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { octopThreadsApi, type OctopThread } from "../api/modules/octopThreads";
-import { useChat } from "../pages/Chat/hooks/useChat";
+import { useChat, type ChatAttachment } from "../pages/Chat/hooks/useChat";
 import {
   pickPreferredSession,
   toSession,
@@ -50,10 +50,13 @@ export function useAgentThreadChat(
      * 避免改掉该专家在对话页或其他页签上的当前会话。
      */
     pinKey?: string;
+    /** Isolate this panel on a dedicated thread channel (AI writer). */
+    surface?: "company_context";
   } = {},
 ) {
   const hitlMode = options.hitlMode ?? "allow_all";
   const pinKey = options.pinKey;
+  const surface = options.surface;
   const [threadId, setThreadId] = useState<string | null>(null);
   const [threads, setThreads] = useState<OctopThread[]>([]);
   const [booting, setBooting] = useState(false);
@@ -62,6 +65,8 @@ export function useAgentThreadChat(
   const [bootNonce, setBootNonce] = useState(0);
   /** Thread the user explicitly picked; boot must not override it. */
   const pinnedRef = useRef<string | null>(null);
+  /** WS session key of the bound thread; keeps isolated surfaces isolated. */
+  const sessionKeyRef = useRef<string>("");
   const lastAgentRef = useRef<string | null>(null);
   const lastPinRef = useRef<string | null>(null);
   /**
@@ -85,12 +90,14 @@ export function useAgentThreadChat(
       nextAgentId: string | null,
       nextPin: string | null,
       nextThreadId: string | null,
+      nextSessionKey = "",
     ) => {
       boundRef.current = {
         agentId: nextAgentId,
         pinKey: nextPin,
         threadId: nextThreadId,
       };
+      sessionKeyRef.current = nextSessionKey;
       setThreadId(nextThreadId);
     },
     [],
@@ -107,23 +114,32 @@ export function useAgentThreadChat(
     resumeHitl,
   } = useChat(visibleThreadId, agentId);
 
+  const listThreadsForAgent = useCallback(
+    (targetAgentId: string) =>
+      surface === "company_context"
+        ? octopThreadsApi.listCompanyContext(targetAgentId)
+        : octopThreadsApi.list(targetAgentId),
+    [surface],
+  );
+
   const refreshThreads = useCallback(async () => {
     if (!agentId) {
       setThreads([]);
       return;
     }
     try {
-      setThreads(await octopThreadsApi.list(agentId));
+      setThreads(await listThreadsForAgent(agentId));
     } catch {
       // Listing is best-effort; the conversation itself still works.
     }
-  }, [agentId]);
+  }, [agentId, listThreadsForAgent]);
 
   useEffect(() => {
     if (!agentId) {
       pinnedRef.current = null;
       lastAgentRef.current = null;
       lastPinRef.current = null;
+      sessionKeyRef.current = "";
       adoptThread(null, null, null);
       setThreads([]);
       setBootError(null);
@@ -148,37 +164,65 @@ export function useAgentThreadChat(
 
     void (async () => {
       try {
-        const rows = await octopThreadsApi.list(agentId);
+        const rows = await listThreadsForAgent(agentId);
         if (!cancelled) setThreads(rows);
 
         if (pinnedRef.current) {
-          if (!cancelled) adoptThread(agentId, pinIdentity, pinnedRef.current);
+          const pinnedRow = rows.find(
+            (row) => row.thread_id === pinnedRef.current,
+          );
+          if (!cancelled) {
+            adoptThread(
+              agentId,
+              pinIdentity,
+              pinnedRef.current,
+              pinnedRow?.session_key ?? sessionKeyRef.current,
+            );
+          }
           return;
         }
 
         let tid: string;
+        let boundSessionKey = "";
         if (pinKey) {
           // 面板自己的会话。没有记录时新建，不占用该专家在对话页的当前会话。
           const remembered = readSurfaceThread(pinKey, agentId);
-          if (remembered && rows.some((row) => row.thread_id === remembered)) {
+          const rememberedRow = remembered
+            ? rows.find((row) => row.thread_id === remembered)
+            : undefined;
+          if (remembered && rememberedRow) {
             pinnedRef.current = remembered;
-            if (!cancelled) adoptThread(agentId, pinIdentity, remembered);
+            if (!cancelled) {
+              adoptThread(
+                agentId,
+                pinIdentity,
+                remembered,
+                rememberedRow.session_key,
+              );
+            }
             return;
           }
           const created = await octopThreadsApi.create(agentId, {
             rebind: false,
+            surface,
           });
           tid = created.thread_id;
+          boundSessionKey = created.session_key;
           writeSurfaceThread(pinKey, agentId, tid);
           pinnedRef.current = tid;
         } else {
           const preferred = pickPreferredSession(rows.map(toSession));
           tid = preferred?.threadId ?? "";
           if (!tid) {
-            const created = await octopThreadsApi.create(agentId);
+            const created = await octopThreadsApi.create(agentId, { surface });
             tid = created.thread_id;
+            boundSessionKey = created.session_key;
+          } else {
+            boundSessionKey =
+              rows.find((row) => row.thread_id === tid)?.session_key ?? "";
+            const rebound = await octopThreadsApi.rebind(agentId, tid);
+            boundSessionKey = rebound.session_key || boundSessionKey;
           }
-          await octopThreadsApi.rebind(agentId, tid);
         }
 
         // 只在会话尚未设置策略时落默认值，不覆盖用户手动改过的设置
@@ -194,7 +238,7 @@ export function useAgentThreadChat(
         }
 
         if (!cancelled) {
-          adoptThread(agentId, pinIdentity, tid);
+          adoptThread(agentId, pinIdentity, tid, boundSessionKey);
         }
       } catch (err) {
         if (!cancelled) {
@@ -213,7 +257,16 @@ export function useAgentThreadChat(
     return () => {
       cancelled = true;
     };
-  }, [agentId, hitlMode, bootNonce, pinKey, pinIdentity, adoptThread]);
+  }, [
+    agentId,
+    hitlMode,
+    bootNonce,
+    pinKey,
+    pinIdentity,
+    surface,
+    listThreadsForAgent,
+    adoptThread,
+  ]);
 
   useEffect(() => {
     if (visibleThreadId && agentId) {
@@ -222,7 +275,7 @@ export function useAgentThreadChat(
   }, [visibleThreadId, agentId, loadHistory]);
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, attachments?: ChatAttachment[]) => {
       const bound = boundRef.current;
       const tid =
         bound.agentId === agentId && bound.pinKey === pinIdentity
@@ -230,8 +283,8 @@ export function useAgentThreadChat(
           : null;
       if (!agentId || !tid) return;
       const trimmed = text.trim();
-      if (!trimmed) return;
-      sendMessage(trimmed, "", agentId, undefined, tid);
+      if (!trimmed && !(attachments && attachments.length > 0)) return;
+      sendMessage(trimmed, sessionKeyRef.current, agentId, attachments, tid);
     },
     [agentId, pinIdentity, sendMessage],
   );
@@ -249,12 +302,17 @@ export function useAgentThreadChat(
     if (currentThreadId && messages.length === 0) return;
     const created = await octopThreadsApi.create(
       agentId,
-      pinKey ? { rebind: false } : undefined,
+      pinKey ? { rebind: false, surface } : { surface },
     );
-    if (pinKey) writeSurfaceThread(pinKey, agentId, created.thread_id);
-    else await octopThreadsApi.rebind(agentId, created.thread_id);
+    let boundSessionKey = created.session_key;
+    if (pinKey) {
+      writeSurfaceThread(pinKey, agentId, created.thread_id);
+    } else {
+      const rebound = await octopThreadsApi.rebind(agentId, created.thread_id);
+      boundSessionKey = rebound.session_key || boundSessionKey;
+    }
     pinnedRef.current = created.thread_id;
-    adoptThread(agentId, pinIdentity, created.thread_id);
+    adoptThread(agentId, pinIdentity, created.thread_id, boundSessionKey);
     void refreshThreads();
   }, [
     agentId,
@@ -262,19 +320,28 @@ export function useAgentThreadChat(
     refreshThreads,
     pinKey,
     pinIdentity,
+    surface,
     adoptThread,
   ]);
 
   /** Switch to an existing conversation. */
   const selectThread = useCallback(
-    async (id: string) => {
+    async (id: string, sessionKey?: string) => {
       if (!agentId || !id) return;
-      if (pinKey) writeSurfaceThread(pinKey, agentId, id);
-      else await octopThreadsApi.rebind(agentId, id);
+      let boundSessionKey =
+        sessionKey ??
+        threads.find((row) => row.thread_id === id)?.session_key ??
+        sessionKeyRef.current;
+      if (pinKey) {
+        writeSurfaceThread(pinKey, agentId, id);
+      } else {
+        const rebound = await octopThreadsApi.rebind(agentId, id);
+        boundSessionKey = rebound.session_key || boundSessionKey;
+      }
       pinnedRef.current = id;
-      adoptThread(agentId, pinIdentity, id);
+      adoptThread(agentId, pinIdentity, id, boundSessionKey);
     },
-    [agentId, pinKey, pinIdentity, adoptThread],
+    [agentId, threads, pinKey, pinIdentity, adoptThread],
   );
 
   /** 重新跑一次启动流程（会话列表 / 绑定失败后手动重试）。 */

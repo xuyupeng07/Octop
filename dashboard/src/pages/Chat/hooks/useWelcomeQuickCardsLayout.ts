@@ -14,7 +14,11 @@ function estimateMascotHeight(): number {
   return Math.round(240 * MASCOT_ASPECT - 20);
 }
 
-export function useWelcomeQuickCardsLayout(quickCards: WelcomeQuickCard[]) {
+export function useWelcomeQuickCardsLayout(
+  quickCards: WelcomeQuickCard[],
+  /** Changing this (e.g. the expert) collapses a previously expanded grid. */
+  resetKey?: string | null,
+) {
   const isMobile = useIsMobile();
   const welcomeRef = useRef<HTMLDivElement | null>(null);
   const headingRef = useRef<HTMLDivElement | null>(null);
@@ -24,14 +28,18 @@ export function useWelcomeQuickCardsLayout(quickCards: WelcomeQuickCard[]) {
     quickCards.length,
   );
   const [expanded, setExpanded] = useState(false);
+  /** Grid slots the default (collapsed) layout reserves; filler cards pad it. */
+  const [maxSlots, setMaxSlots] = useState(0);
   // Keep mascot visible — auto-hiding on ResizeObserver/viewport changes caused
   // Safari welcome-screen flicker (animated assets + layout thrash).
   const autoHideMascot = false;
 
-  useEffect(() => {
+  // Reset before paint: the visible-count computation below owns
+  // `defaultVisible`, so resetting it here would undo that clamp for a frame
+  // (an expert with more prompts briefly rendered every card).
+  useLayoutEffect(() => {
     setExpanded(false);
-    setDefaultVisible(quickCards.length);
-  }, [quickCards.length]);
+  }, [quickCards.length, resetKey]);
 
   useLayoutEffect(() => {
     const compute = () => {
@@ -40,12 +48,14 @@ export function useWelcomeQuickCardsLayout(quickCards: WelcomeQuickCard[]) {
       const maxByRows = MAX_DEFAULT_ROWS * cols;
 
       if (!isMobile) {
+        setMaxSlots((prev) => (prev === maxByRows ? prev : maxByRows));
         setDefaultVisible((prev) => {
           const next = Math.min(quickCards.length, maxByRows);
           return prev === next ? prev : next;
         });
         return;
       }
+      setMaxSlots(0);
 
       const container = welcomeRef.current;
       const probe = probeRef.current;
@@ -122,6 +132,7 @@ export function useWelcomeQuickCardsLayout(quickCards: WelcomeQuickCard[]) {
     cards,
     showToggle,
     isMobile,
+    maxSlots,
     autoHideMascot,
   };
 }

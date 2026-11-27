@@ -84,6 +84,34 @@ function Harness({
   );
 }
 
+function SeamHarness({
+  onPersist,
+}: {
+  onPersist: (sizes: PanelSizes) => void;
+}) {
+  const { panelSizes, handleResizeStart } = usePanelResize(
+    { rightWidth: 560, bottomHeight: 380 },
+    onPersist,
+  );
+  return (
+    <div>
+      <div data-testid="seam" data-dock-seam="">
+        <div
+          data-testid="handle"
+          onPointerDown={(e) => handleResizeStart(e, "horizontal")}
+        />
+      </div>
+      <div style={{ display: "contents" }}>
+        <div
+          data-testid="panel"
+          data-dock-panel=""
+          style={{ width: panelSizes.rightWidth }}
+        />
+      </div>
+    </div>
+  );
+}
+
 describe("usePanelResize", () => {
   it("writes the live width to the panel inside a display:contents host", () => {
     const onPersist = vi.fn();
@@ -99,6 +127,24 @@ describe("usePanelResize", () => {
     expect(panel.style.width).toBe("660px");
     expect(screen.getByTestId("host").style.width).toBe("");
 
+    pointer(handle, "pointerup", { clientX: 700 });
+    expect(onPersist).toHaveBeenCalledWith({
+      rightWidth: 660,
+      bottomHeight: 380,
+    });
+  });
+
+  it("still sizes a panel when the handle sits inside the seam wrapper", () => {
+    const onPersist = vi.fn();
+    render(<SeamHarness onPersist={onPersist} />);
+    const handle = screen.getByTestId("handle");
+    const panel = screen.getByTestId("panel");
+
+    pointer(handle, "pointerdown", { clientX: 800 });
+    pointer(handle, "pointermove", { clientX: 700 });
+    flushFrame();
+
+    expect(panel.style.width).toBe("660px");
     pointer(handle, "pointerup", { clientX: 700 });
     expect(onPersist).toHaveBeenCalledWith({
       rightWidth: 660,

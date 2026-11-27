@@ -1,3 +1,5 @@
+@import "../../styles/cardHover.mixin.less";
+
 .layout {
   display: flex;
   height: 100%;
@@ -13,15 +15,45 @@
   cursor: col-resize;
 }
 
+/* The collapsed rail button straddles the card's left edge; do not clip it by
+   the rounded card. The list pane carries matching corner radii instead. */
+.layoutCollapsed {
+  overflow: visible;
+}
+
 .packageList {
   display: flex;
   flex-direction: column;
   gap: 12px;
   flex-shrink: 0;
-  min-height: 0;
   width: var(--skill-packages-sidebar-width, 280px);
+  min-width: 0;
+  min-height: 0;
   padding: 16px;
   background: var(--fn-bg-secondary);
+  overflow: hidden;
+  border-radius: var(--fn-radius-lg) 0 0 var(--fn-radius-lg);
+  /* Width is inline during resize/collapse; animate the fold so the detail
+     pane widens continuously instead of jumping. */
+  transition:
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+}
+
+.packageListCollapsed {
+  padding: 0;
+  opacity: 0;
+}
+
+.packageListResizing {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .packageList {
+    transition: none;
+  }
 }
 
 .listPanelHeader {
@@ -76,41 +108,21 @@
 }
 
 .listItem {
+  #octop-card-shell();
   display: flex !important;
   flex-direction: column;
   width: 100%;
   box-sizing: border-box;
   padding: 12px !important;
-  border: 1px solid var(--fn-border-secondary) !important;
-  border-radius: var(--fn-radius-md);
-  background: var(--fn-bg-primary);
   cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.15s ease,
-    background 0.15s ease;
 
   &:hover {
-    border-color: color-mix(
-      in srgb,
-      var(--fn-color-brand) 45%,
-      var(--fn-border-secondary)
-    ) !important;
-    box-shadow: var(--fn-shadow-sm);
-    transform: translateY(-1px);
+    #octop-card-hover();
   }
 }
 
 .active {
-  border-color: color-mix(
-    in srgb,
-    var(--fn-color-brand) 65%,
-    var(--fn-border-secondary)
-  ) !important;
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--fn-color-brand) 30%, transparent),
-    0 8px 20px color-mix(in srgb, var(--fn-color-brand) 10%, transparent);
+  #octop-card-selected();
 }
 
 .listName {
@@ -408,77 +420,8 @@
   position: relative;
   flex-shrink: 0;
   align-self: stretch;
-  width: 8px;
-  margin: 0 -1px;
-  z-index: 2;
-  background: var(--fn-border-secondary);
-}
-
-.splitDividerCollapsed {
   width: 0;
-  margin: 0;
-  background: transparent;
-}
-
-.listPanelEdgeToggle {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--fn-border-secondary);
-  border-radius: 8px;
-  background: var(--fn-bg-elevated, var(--fn-bg-secondary));
-  color: var(--fn-text-secondary);
-  box-shadow: 0 1px 4px
-    color-mix(in srgb, var(--fn-text-primary) 8%, transparent);
-  cursor: pointer;
-  transform: translate(-50%, -50%);
-
-  &:hover {
-    border-color: var(--fn-border-primary);
-    background: var(--fn-bg-secondary);
-    color: var(--fn-text-primary);
-  }
-}
-
-.splitDividerCollapsed .listPanelEdgeToggle {
-  left: 8px;
-  transform: translate(0, -50%);
-}
-
-.resizeHandle {
-  position: absolute;
-  inset: 0;
-  cursor: col-resize;
-  z-index: 1;
-
-  &::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 2px;
-    height: 36px;
-    border-radius: 2px;
-    background: var(--fn-border-secondary);
-    opacity: 0.55;
-    transition:
-      opacity 0.15s,
-      background 0.15s;
-  }
-
-  &:hover::after,
-  .layoutResizing &::after {
-    opacity: 1;
-    background: var(--fn-text-tertiary);
-  }
+  z-index: 2;
 }
 
 .detail {
@@ -488,6 +431,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  border-radius: 0 var(--fn-radius-lg) var(--fn-radius-lg) 0;
   // Extra left inset so the edge toggle does not sit against the skill list.
   padding: 16px 20px 0 40px;
 }
@@ -634,6 +578,7 @@
   min-height: 0;
   padding: 0;
   background: transparent;
+  border-radius: 0;
 }
 
 .layoutMobile .detail {

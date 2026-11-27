@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { Search } from "lucide-react";
 import cx from "classnames";
 import { useFilteredList } from "../../hooks/useFilteredList";
+import SearchField from "../SearchField";
 import styles from "./picker.module.less";
 
 export type PickerPanelWidth = "wide" | "narrow" | "compact";
@@ -51,14 +51,12 @@ export default function SearchablePickerPanel<T>({
   return (
     <div className={panelClass} data-picker-panel="">
       <div className={styles.search} data-picker-search="">
-        <input
-          type="search"
-          className={styles.searchInput}
-          placeholder={searchPlaceholder}
+        <SearchField
+          size="sm"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={setQuery}
+          placeholder={searchPlaceholder}
         />
-        <Search size={15} className={styles.searchIcon} aria-hidden />
       </div>
 
       <div className={styles.list} data-picker-list="">

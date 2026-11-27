@@ -26,7 +26,11 @@ const limitedUser = {
 } as OctopUser;
 
 function catalog() {
-  return buildNavSections(adminUser, { mobileEnabled: true });
+  return buildNavSections(adminUser, {
+    mobileEnabled: true,
+    remoteDesktopEnabled: true,
+    agentCollabEnabled: true,
+  });
 }
 
 describe("sidebarNavLayout", () => {
@@ -34,9 +38,8 @@ describe("sidebarNavLayout", () => {
     const sections = catalog();
     expect(sectionsFromLayout(sections, null)).toBe(sections);
     const editor = editorFromCatalog(sections, null);
-    expect(editor.ungrouped).toEqual(["chat", "experts", "tasks"]);
+    expect(editor.ungrouped).toEqual(["chat", "company-context", "resources"]);
     expect(editor.groups.map((group) => group.id)).toEqual([
-      "settings",
       "control",
       "admin",
     ]);
@@ -53,9 +56,9 @@ describe("sidebarNavLayout", () => {
       ],
       items: [
         { key: "chat" },
-        { key: "personalization", group: "settings" },
+        { key: "resources", group: "settings" },
         { key: "tasks", hidden: true },
-        { key: "workbench", group: "control" },
+        { key: "remote-desktop", group: "control" },
       ],
     });
     expect(applied.map((section) => section.id ?? "front")).toEqual([
@@ -65,9 +68,7 @@ describe("sidebarNavLayout", () => {
     ]);
     expect(applied[0]?.items.map((item) => item.key)).toEqual(["chat"]);
     expect(applied[1]?.title).toBe("配置");
-    expect(applied[1]?.items.map((item) => item.key)).toEqual([
-      "personalization",
-    ]);
+    expect(applied[1]?.items.map((item) => item.key)).toEqual(["resources"]);
     expect(applied[2]?.groupKey).toBe("nav.control");
   });
 
@@ -77,37 +78,46 @@ describe("sidebarNavLayout", () => {
       items: [{ key: "chat" }],
     });
     expect(editor.ungrouped).toEqual(["chat"]);
-    expect(editor.hidden).toContain("experts");
-    expect(editor.hidden).toContain("personalization");
+    expect(editor.hidden).toContain("resources");
     expect(
       sectionsFromLayout(catalog(), {
         groups: [{ id: "settings" }],
         items: [{ key: "chat" }],
       })
         .flatMap((section) => section.items.map((item) => item.key))
-        .includes("experts"),
+        .includes("resources"),
     ).toBe(false);
   });
 
   it("moves a deleted group's items to the front of the ungrouped list", () => {
     const editor = editorFromCatalog(catalog(), null);
-    const next = deleteGroup(editor, "settings");
-    expect(next.groups.map((group) => group.id)).toEqual(["control", "admin"]);
-    expect(next.ungrouped.slice(0, 2)).toEqual(["personalization", "channels"]);
+    const next = deleteGroup(editor, "control");
+    expect(next.groups.map((group) => group.id)).toEqual(["admin"]);
+    expect(next.ungrouped.slice(0, 2)).toEqual(["remote-desktop", "acp"]);
     expect(next.ungrouped).toContain("chat");
   });
 
   it("places an item before another and can hide it", () => {
     const editor = editorFromCatalog(catalog(), null);
-    const moved = placeItem(editor, "tasks", { kind: "ungrouped" }, "chat");
-    expect(moved.ungrouped.slice(0, 2)).toEqual(["tasks", "chat"]);
-    const hidden = placeItem(moved, "tasks", { kind: "hidden" }, null);
-    expect(hidden.ungrouped).not.toContain("tasks");
-    expect(hidden.hidden).toContain("tasks");
-    const layout = layoutFromEditor(hidden);
-    expect(layout.items.find((item) => item.key === "tasks")?.hidden).toBe(
-      true,
+    const moved = placeItem(
+      editor,
+      "company-context",
+      { kind: "ungrouped" },
+      "chat",
     );
+    expect(moved.ungrouped.slice(0, 2)).toEqual(["company-context", "chat"]);
+    const hidden = placeItem(
+      moved,
+      "company-context",
+      { kind: "hidden" },
+      null,
+    );
+    expect(hidden.ungrouped).not.toContain("company-context");
+    expect(hidden.hidden).toContain("company-context");
+    const layout = layoutFromEditor(hidden);
+    expect(
+      layout.items.find((item) => item.key === "company-context")?.hidden,
+    ).toBe(true);
   });
 
   it("omits nav items and built-in groups the user cannot access", () => {
@@ -136,7 +146,7 @@ describe("sidebarNavLayout", () => {
     expect(shown).not.toContain("personalization");
     expect(
       visibleEditorGroups(editor, sections).map((group) => group.id),
-    ).toEqual(["settings", "c_aabbccdd"]);
+    ).toEqual(["c_aabbccdd"]);
   });
 
   it("keeps a new empty group only in the editor", () => {

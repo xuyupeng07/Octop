@@ -474,6 +474,17 @@ async def test_text_assist_form_requires_name(env: Any) -> None:
     assert r.status_code == 400
 
 
+async def test_text_assist_accepts_expert_greeting_kind(env: Any) -> None:
+    """The opening-line kind is schema-valid (400 = missing name, not 422)."""
+    c, _srv, _fake, alice_auth, _bob_auth, _aid = env
+    r = await c.post(
+        "/api/text/assist",
+        headers=alice_auth,
+        json={"kind": "expert.greeting", "text": "", "context": {}},
+    )
+    assert r.status_code == 400
+
+
 async def test_threads_list_after_stream(env: Any) -> None:
     c, _srv, _fake, alice_auth, _bob_auth, aid = env
     await _consume_ws_turn(c, aid, alice_auth, text="What's up?")
@@ -520,6 +531,49 @@ async def test_create_thread(env: Any) -> None:
     body = r.json()
     assert "thread_id" in body
     assert "session_key" in body
+
+
+async def test_company_context_threads_are_isolated(env: Any) -> None:
+    c, _srv, _fake, alice_auth, _bob_auth, aid = env
+    company = await c.post(
+        f"/api/agents/{aid}/threads?rebind=false&surface=company_context",
+        headers=alice_auth,
+    )
+    assert company.status_code == 201
+    company_body = company.json()
+    assert ":company_context:" in company_body["session_key"]
+    regular = await c.post(
+        f"/api/agents/{aid}/threads?rebind=false",
+        headers=alice_auth,
+    )
+    regular_id = regular.json()["thread_id"]
+
+    listed = await c.get(
+        f"/api/agents/{aid}/threads?channel_type=company_context",
+        headers=alice_auth,
+    )
+    assert [row["thread_id"] for row in listed.json()] == [company_body["thread_id"]]
+
+    excluded = await c.get(
+        f"/api/agents/{aid}/threads?exclude_channel_type=company_context",
+        headers=alice_auth,
+    )
+    ids = {row["thread_id"] for row in excluded.json()}
+    assert regular_id in ids
+    assert company_body["thread_id"] not in ids
+
+    # A turn on the isolated surface must stay on its own session key.
+    async with _chat_ws(c, aid, alice_auth) as ws:
+        await ws.send_json(
+            {
+                "type": "user_turn",
+                "text": "hello",
+                "thread_id": company_body["thread_id"],
+                "session_key": company_body["session_key"],
+            }
+        )
+        frames = await ws.drain_turn()
+    assert any(frame.get("type") == "done" for frame in frames)
 
 
 async def test_fork_thread_from_assistant_message(env: Any) -> None:

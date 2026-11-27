@@ -83,7 +83,8 @@ const experts = [
  */
 describe("SessionList expert avatars", () => {
   beforeEach(() => {
-    localStorage.clear();
+    // Some jsdom setups do not expose localStorage; clearing is best-effort.
+    window.localStorage?.clear();
     vi.spyOn(octopThreadsApi, "list").mockResolvedValue([]);
   });
 
@@ -117,14 +118,21 @@ describe("SessionList expert avatars", () => {
     expect(onAgentSelect).not.toHaveBeenCalled();
   });
 
-  it("keeps the rest of the row switching experts", async () => {
+  it("toggles the expert's folder from the rest of the row", async () => {
     const user = userEvent.setup();
     const onOpenProfile = vi.fn();
     const onAgentSelect = vi.fn();
     renderList(experts, { onOpenProfile, onAgentSelect });
 
+    const toggles = screen.getAllByRole("button", {
+      name: /nav\.(expand|collapse)Sidebar/,
+    });
+    expect(toggles[1]).toHaveAttribute("aria-expanded", "false");
+
+    // Clicking the row toggles the folder without hijacking the open chat.
     await user.click(screen.getByText("闲置专家"));
-    expect(onAgentSelect).toHaveBeenCalledWith("idle-expert");
+    expect(toggles[1]).toHaveAttribute("aria-expanded", "true");
+    expect(onAgentSelect).not.toHaveBeenCalled();
     expect(onOpenProfile).not.toHaveBeenCalled();
   });
 

@@ -160,6 +160,11 @@ def plugins_mcp_url(*, config: OctopConfig, token: str) -> str:
     return _loopback_mcp_url(config, "plugins", token)
 
 
+def company_context_mcp_url(*, config: OctopConfig, token: str) -> str:
+    """Loopback URL for company context tools on a managed ACP session."""
+    return _loopback_mcp_url(config, "company-context", token)
+
+
 def new_internal_token() -> str:
     return secrets.token_urlsafe(32)
 

@@ -3,6 +3,7 @@ import { Tooltip } from "antd";
 import { Download, Eye, Paperclip } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { downloadAuthFile } from "../../../components/AuthFileDownloadLink";
+import { isDeliverablePath } from "../../../utils/artifactLinks";
 import { saveBlobAsFile } from "../../../utils/saveBlobAsFile";
 import { isDesktopShell } from "../../../utils/desktopBridge";
 import {
@@ -46,8 +47,14 @@ export function MessageFileCard({
   const label = filename || url;
 
   const resolvedPath = workspacePath || workspacePathFromAccessUrl(url) || "";
+  // Harness state / expert definitions cannot be opened through the workspace
+  // API, so never open a file tab that would render the "deleted" state.
   const previewable = Boolean(
-    resolvedPath && agentId && isPreviewable(label) && filePreview,
+    resolvedPath &&
+      agentId &&
+      isPreviewable(label) &&
+      filePreview &&
+      isDeliverablePath(resolvedPath),
   );
 
   const handleDownload = useCallback(async () => {

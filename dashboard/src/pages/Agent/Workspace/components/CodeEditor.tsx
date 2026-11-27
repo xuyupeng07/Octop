@@ -99,11 +99,21 @@ export default function CodeEditor({
             lineNumbers: "on",
             scrollBeyondLastLine: false,
             readOnly,
-            wordWrap: "off",
+            wordWrap: resolvedLanguage === "markdown" ? "on" : "off",
             automaticLayout: true,
             tabSize: 2,
             renderWhitespace: "selection",
             fixedOverflowWidgets: true,
+            // Match the app's single overlay scrollbar style: thin, rounded,
+            // transparent track, no shadows/arrows. See layout.css.
+            scrollbar: {
+              vertical: "auto",
+              horizontal: "auto",
+              verticalScrollbarSize: 5,
+              horizontalScrollbarSize: 5,
+              arrowSize: 0,
+              useShadows: false,
+            },
           }}
         />
       </Suspense>

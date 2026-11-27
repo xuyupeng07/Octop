@@ -1,31 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  Alert,
-  Button,
-  DatePicker,
-  Input,
-  Select,
-  Skeleton,
-  Space,
-  Tooltip,
-} from "antd";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Button, DatePicker, Select, Tag, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs, { type Dayjs } from "dayjs";
-import {
-  Coins,
-  Download,
-  MessageSquareText,
-  MessagesSquare,
-  RefreshCw,
-  Repeat2,
-  SlidersHorizontal,
-} from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   adminConversationsApi,
@@ -43,25 +20,32 @@ import type { OctopAgent } from "../../../context/AgentContext";
 import PageShell from "../../../layouts/PageShell";
 import { EmptyState } from "../../../components/EmptyState";
 import { ResizableTable } from "../../../components/ResizableTable";
+import SearchField from "../../../components/SearchField";
 import { useIsMobile } from "../../../hooks/useIsMobile";
 import { useServerTimezone } from "../../../hooks/useServerTimezone";
 import { message } from "../../../utils/antdMessage";
+import {
+  formatCompactCount,
+  formatExactCount,
+} from "../../../utils/formatCount";
 import { formatServerDateTime } from "../../../utils/formatMessageTime";
 import { saveBlobAsFile } from "../../../utils/saveBlobAsFile";
-import ConversationDrawer from "./ConversationDrawer";
+import ExpertAgentAvatar from "../../Chat/components/ExpertAgentAvatar";
 import {
-  ChannelPill,
-  ExpertAvatar,
-  Metric,
-  UserAvatar,
-  formatCompact,
-  formatExact,
-  relativeTime,
-} from "./visual";
+  UsageStats,
+  type UsageStatItem,
+} from "../../Control/TokenUsage/UsageStats";
+import expertStyles from "../../Experts/index.module.less";
+import { ProfileAvatar } from "../Users/ProfileAvatar";
+import userStyles from "../Users/index.module.less";
+import ConversationDrawer from "./ConversationDrawer";
+import { relativeTime } from "./visual";
 import styles from "./index.module.less";
 
 const { RangePicker } = DatePicker;
 const DEFAULT_PAGE_SIZE = 20;
+/** Below this the table switches to a horizontally scrolling layout. */
+const MOBILE_TABLE_WIDTH = 960;
 
 function defaultLast30dRange(): [Dayjs, Dayjs] {
   return [dayjs().add(-29, "day").startOf("day"), dayjs().endOf("day")];
@@ -118,29 +102,6 @@ async function loadSummaryFallback(
   summary.active_users = userIds.size;
   summary.experts = agentIds.size;
   return summary;
-}
-
-function KpiCard({
-  label,
-  value,
-  sub,
-  icon,
-}: {
-  label: string;
-  value: ReactNode;
-  sub: ReactNode;
-  icon: ReactNode;
-}) {
-  return (
-    <div className={styles.kpi}>
-      <span className={styles.kpiIcon}>{icon}</span>
-      <span className={styles.kpiBody}>
-        <span className={styles.kpiLabel}>{label}</span>
-        <span className={styles.kpiValue}>{value}</span>
-        <span className={styles.kpiSub}>{sub}</span>
-      </span>
-    </div>
-  );
 }
 
 export default function AdminUsagePage() {
@@ -329,7 +290,9 @@ export default function AdminUsagePage() {
       { value: "all" as const, label: t("adminUsage.allChannels") },
       ...(facets?.channel_types ?? []).map((channel) => ({
         value: channel,
-        label: channel,
+        label: t(`memory.conversationChannel.${channel}`, {
+          defaultValue: channel,
+        }),
       })),
     ],
     [facets, t],
@@ -370,20 +333,80 @@ export default function AdminUsagePage() {
     [t],
   );
 
+  const summary = data?.summary;
+  const kpiItems: UsageStatItem[] = useMemo(
+    () => [
+      {
+        key: "conversations",
+        label: t("adminUsage.summaryConversations"),
+        value: summary
+          ? formatExactCount(summary.conversations, language)
+          : "—",
+        exact: summary
+          ? t("adminUsage.summarySubActiveUsers", {
+              count: summary.active_users,
+            })
+          : undefined,
+      },
+      {
+        key: "messages",
+        label: t("adminUsage.summaryMessages"),
+        value: summary ? formatExactCount(summary.messages, language) : "—",
+        exact: summary
+          ? t("adminUsage.summarySubAssistant", {
+              count: summary.assistant_messages,
+            })
+          : undefined,
+      },
+      {
+        key: "turns",
+        label: t("adminUsage.summaryTurns"),
+        value: summary ? formatExactCount(summary.turns, language) : "—",
+        exact: summary
+          ? t("adminUsage.summarySubModelCalls", {
+              count: summary.model_calls,
+            })
+          : undefined,
+      },
+      {
+        key: "tokens",
+        label: t("adminUsage.summaryTokens"),
+        value: summary
+          ? formatCompactCount(summary.total_tokens, language)
+          : "—",
+        exact: summary
+          ? t("adminUsage.summarySubTokens", {
+              input: formatCompactCount(summary.input_tokens, language),
+              output: formatCompactCount(summary.output_tokens, language),
+            })
+          : undefined,
+      },
+    ],
+    [language, summary, t],
+  );
+
   const tableColumns: ColumnsType<AdminConversationItem> = useMemo(
     () => [
       {
         title: t("adminUsage.user"),
         dataIndex: "username",
-        width: 200,
+        width: "16%",
         render: (_, item) => {
+          const profile = userById.get(item.user_id);
           const display = item.display_name?.trim() || item.username;
           return (
-            <div className={styles.identityCell}>
-              <UserAvatar user={userById.get(item.user_id)} />
-              <span className={styles.identityText}>
-                <span className={styles.identityName}>{display}</span>
-                <span className={styles.identitySub}>@{item.username}</span>
+            <div className={userStyles.userCell}>
+              <ProfileAvatar
+                url={profile?.avatar_url}
+                icon={profile?.avatar_icon}
+                kind="user"
+                className={userStyles.userCellAvatar}
+              />
+              <span className={userStyles.userCellText}>
+                <span className={userStyles.userCellName}>{display}</span>
+                <span className={userStyles.userCellHandle}>
+                  @{item.username}
+                </span>
               </span>
             </div>
           );
@@ -392,28 +415,39 @@ export default function AdminUsagePage() {
       {
         title: t("adminUsage.expert"),
         dataIndex: "agent_name",
-        width: 210,
-        ellipsis: true,
-        render: (value: string, item) => (
-          <div className={styles.expertCell}>
-            <ExpertAvatar agent={agentById.get(item.agent_id)} size={28} />
-            <span className={styles.expertName} title={value}>
-              {value}
-            </span>
-          </div>
-        ),
+        width: "14%",
+        render: (value: string, item) => {
+          const agent = agentById.get(item.agent_id);
+          return (
+            <div className={userStyles.userCell}>
+              <ExpertAgentAvatar
+                iconName={agent?.icon_name}
+                iconUrl={agent?.icon_url}
+                color={agent?.color}
+                size={28}
+              />
+              <span className={userStyles.userCellName} title={value}>
+                {value}
+              </span>
+            </div>
+          );
+        },
       },
       {
         title: t("adminUsage.conversationTitle"),
         dataIndex: "title",
-        width: 300,
+        width: "30%",
         render: (_, item) => (
           <div className={styles.titleCell}>
-            <span className={styles.titleText}>
+            <span className={userStyles.userCellName}>
               {item.title || t("adminUsage.untitled")}
             </span>
             <span className={styles.titleMeta}>
-              <ChannelPill value={item.channel_type} />
+              <Tag className={styles.channelTag}>
+                {t(`memory.conversationChannel.${item.channel_type}`, {
+                  defaultValue: item.channel_type,
+                })}
+              </Tag>
               {item.last_message_preview ? (
                 <span
                   className={styles.previewText}
@@ -429,32 +463,36 @@ export default function AdminUsagePage() {
       {
         title: t("adminUsage.messageTurns"),
         dataIndex: "message_count",
-        width: 130,
+        width: "11%",
         render: (_, item) => (
-          <Metric
-            main={formatExact(item.message_count, language)}
-            sub={t("adminUsage.turnsCount", { count: item.turns })}
-          />
+          <span className={userStyles.userCellText}>
+            <span className={userStyles.userCellName}>
+              {formatExactCount(item.message_count, language)}
+            </span>
+            <span className={userStyles.userCellMuted}>
+              {t("adminUsage.turnsCount", { count: item.turns })}
+            </span>
+          </span>
         ),
       },
       {
         title: t("adminUsage.summaryTokens"),
         dataIndex: "total_tokens",
-        width: 140,
+        width: "12%",
         render: (_, item) => (
           <Tooltip
             title={t("adminUsage.summarySubTokens", {
-              input: formatExact(item.input_tokens, language),
-              output: formatExact(item.output_tokens, language),
+              input: formatExactCount(item.input_tokens, language),
+              output: formatExactCount(item.output_tokens, language),
             })}
           >
-            <span>
-              <Metric
-                main={formatCompact(item.total_tokens, language)}
-                sub={t("adminUsage.modelCallsShort", {
-                  count: item.model_calls,
-                })}
-              />
+            <span className={userStyles.userCellText}>
+              <span className={userStyles.userCellName}>
+                {formatCompactCount(item.total_tokens, language)}
+              </span>
+              <span className={userStyles.userCellMuted}>
+                {t("adminUsage.modelCallsShort", { count: item.model_calls })}
+              </span>
             </span>
           </Tooltip>
         ),
@@ -462,13 +500,13 @@ export default function AdminUsagePage() {
       {
         title: t("adminUsage.lastActive"),
         dataIndex: "last_active",
-        width: 170,
+        width: "17%",
         render: (value: number) => (
-          <span className={styles.timeCell}>
+          <span className={userStyles.userCellText}>
             <span className={styles.timeMain}>
               {relativeTime(value, language)}
             </span>
-            <span className={styles.timeSub}>
+            <span className={userStyles.userCellMuted}>
               {formatServerDateTime(value, timeZone)}
             </span>
           </span>
@@ -482,255 +520,157 @@ export default function AdminUsagePage() {
     <PageShell
       title={t("adminUsage.title")}
       subtitle={t("adminUsage.subtitle")}
-      actions={
-        <Space size={8}>
-          <Tooltip title={t("adminUsage.refresh")}>
+    >
+      <div className={userStyles.pageTop}>
+        <UsageStats items={kpiItems} />
+        <div className={expertStyles.gridToolbar}>
+          <div className={expertStyles.gridToolbarLeft}>
+            <RangePicker
+              value={dateRange}
+              presets={rangePresets}
+              allowClear
+              variant="filled"
+              className={styles.rangePicker}
+              placeholder={[t("adminUsage.startDate"), t("adminUsage.endDate")]}
+              onChange={(range) => {
+                setDateRange(range as [Dayjs, Dayjs] | null);
+                resetPage();
+              }}
+            />
+            <Select
+              className={styles.filterSelect}
+              value={userId}
+              options={userOptions}
+              variant="filled"
+              onChange={(value) => {
+                setUserId(value);
+                resetPage();
+              }}
+              showSearch
+              optionFilterProp="label"
+            />
+            <Select
+              className={styles.filterSelect}
+              value={agentId}
+              options={agentOptions}
+              variant="filled"
+              onChange={(value) => {
+                setAgentId(value);
+                resetPage();
+              }}
+              showSearch
+              optionFilterProp="label"
+            />
+            <Select
+              className={styles.filterChannel}
+              value={channelType}
+              options={channelOptions}
+              variant="filled"
+              onChange={(value) => {
+                setChannelType(value);
+                resetPage();
+              }}
+            />
+            {hasFilters ? (
+              <Button type="link" size="small" onClick={clearFilters}>
+                {t("adminUsage.clearFilters")}
+              </Button>
+            ) : null}
+          </div>
+          <div className={expertStyles.gridToolbarRight}>
+            <div className={styles.searchSlot}>
+              <SearchField
+                clearable
+                placeholder={t("adminUsage.keywordPlaceholder")}
+                value={keywordInput}
+                onChange={(value) => {
+                  setKeywordInput(value);
+                  if (!value) {
+                    setKeyword("");
+                    resetPage();
+                  }
+                }}
+                onEnter={(value) => {
+                  setKeyword(value.trim());
+                  setKeywordInput(value);
+                  resetPage();
+                }}
+              />
+            </div>
             <Button
-              icon={<RefreshCw size={15} />}
+              icon={<RefreshCw size={14} />}
               onClick={() => void refresh()}
               loading={loading}
-            />
-          </Tooltip>
-          <Button
-            type="primary"
-            icon={<Download size={15} />}
-            onClick={() => void handleExport()}
-            loading={exporting}
-          >
-            {t("adminUsage.exportExcel")}
-          </Button>
-        </Space>
-      }
-    >
-      <div className={styles.page}>
-        <section className={styles.summaryCard}>
-          {loading && !data ? (
-            <div className={styles.kpiGrid}>
-              {[0, 1, 2, 3].map((index) => (
-                <div key={index} className={styles.kpi}>
-                  <Skeleton active paragraph={false} title={{ width: "70%" }} />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className={styles.kpiGrid}>
-              <KpiCard
-                label={t("adminUsage.summaryConversations")}
-                value={
-                  data?.summary
-                    ? formatExact(data.summary.conversations, language)
-                    : "—"
-                }
-                sub={
-                  data?.summary
-                    ? t("adminUsage.summarySubActiveUsers", {
-                        count: data.summary.active_users,
-                      })
-                    : ""
-                }
-                icon={<MessagesSquare size={17} />}
-              />
-              <KpiCard
-                label={t("adminUsage.summaryMessages")}
-                value={
-                  data?.summary
-                    ? formatExact(data.summary.messages, language)
-                    : "—"
-                }
-                sub={
-                  data?.summary
-                    ? t("adminUsage.summarySubAssistant", {
-                        count: data.summary.assistant_messages,
-                      })
-                    : ""
-                }
-                icon={<MessageSquareText size={17} />}
-              />
-              <KpiCard
-                label={t("adminUsage.summaryTurns")}
-                value={
-                  data?.summary
-                    ? formatExact(data.summary.turns, language)
-                    : "—"
-                }
-                sub={
-                  data?.summary
-                    ? t("adminUsage.summarySubModelCalls", {
-                        count: data.summary.model_calls,
-                      })
-                    : ""
-                }
-                icon={<Repeat2 size={17} />}
-              />
-              <KpiCard
-                label={t("adminUsage.summaryTokens")}
-                value={
-                  data?.summary
-                    ? formatCompact(data.summary.total_tokens, language)
-                    : "—"
-                }
-                sub={
-                  data?.summary
-                    ? t("adminUsage.summarySubTokens", {
-                        input: formatCompact(
-                          data.summary.input_tokens,
-                          language,
-                        ),
-                        output: formatCompact(
-                          data.summary.output_tokens,
-                          language,
-                        ),
-                      })
-                    : ""
-                }
-                icon={<Coins size={17} />}
-              />
-            </div>
-          )}
-        </section>
-
-        <section className={styles.toolbar}>
-          <span className={styles.filterLabel}>
-            <SlidersHorizontal size={13} />
-            {t("adminUsage.activityWindow")}
-          </span>
-          <RangePicker
-            value={dateRange}
-            presets={rangePresets}
-            allowClear
-            variant="filled"
-            className={styles.rangePicker}
-            placeholder={[t("adminUsage.startDate"), t("adminUsage.endDate")]}
-            onChange={(range) => {
-              setDateRange(range as [Dayjs, Dayjs] | null);
-              resetPage();
-            }}
-          />
-          <Select
-            className={styles.filterSelect}
-            value={userId}
-            options={userOptions}
-            variant="filled"
-            onChange={(value) => {
-              setUserId(value);
-              resetPage();
-            }}
-            showSearch
-            optionFilterProp="label"
-          />
-          <Select
-            className={styles.filterSelect}
-            value={agentId}
-            options={agentOptions}
-            variant="filled"
-            onChange={(value) => {
-              setAgentId(value);
-              resetPage();
-            }}
-            showSearch
-            optionFilterProp="label"
-          />
-          <Select
-            className={styles.filterChannel}
-            value={channelType}
-            options={channelOptions}
-            variant="filled"
-            onChange={(value) => {
-              setChannelType(value);
-              resetPage();
-            }}
-          />
-          <Input.Search
-            className={styles.keyword}
-            allowClear
-            variant="filled"
-            placeholder={t("adminUsage.keywordPlaceholder")}
-            value={keywordInput}
-            onChange={(event) => setKeywordInput(event.target.value)}
-            onSearch={(value) => {
-              setKeyword(value.trim());
-              setKeywordInput(value);
-              resetPage();
-            }}
-          />
-          {hasFilters ? (
-            <Button type="link" size="small" onClick={clearFilters}>
-              {t("adminUsage.clearFilters")}
+            >
+              {t("adminUsage.refresh")}
             </Button>
-          ) : null}
-        </section>
-
-        {error ? (
-          <Alert
-            type="error"
-            showIcon
-            message={t("adminUsage.loadFailed")}
-            description={error}
-            action={
-              <Button size="small" onClick={() => void refresh()}>
-                {t("adminUsage.retry")}
-              </Button>
-            }
-          />
-        ) : null}
-
-        <section className={styles.tableCard}>
-          <div className={styles.tableHeader}>
-            <div className={styles.tableTitleRow}>
-              <span className={styles.tableTitle}>
-                {t("adminUsage.records")}
-              </span>
-              <span className={styles.countPill}>
-                {t("adminUsage.conversationCount", {
-                  count: data?.total ?? 0,
-                })}
-              </span>
-            </div>
-            <span className={styles.tableHint}>
-              {t("adminUsage.sortedByLastActive")}
-            </span>
+            <Button
+              type="primary"
+              icon={<Download size={14} />}
+              onClick={() => void handleExport()}
+              loading={exporting}
+            >
+              {t("adminUsage.exportExcel")}
+            </Button>
           </div>
-          <ResizableTable<AdminConversationItem>
-            className={styles.table}
-            storageKey="admin-usage-conversations-v1"
-            rowKey="thread_id"
-            size="middle"
-            loading={loading}
-            columns={tableColumns}
-            dataSource={data?.items ?? []}
-            rowClassName={styles.clickableRow}
-            scroll={isMobile ? { x: 900 } : undefined}
-            onRow={(item) => ({
-              onClick: () => setDrawerThreadId(item.thread_id),
-            })}
-            locale={{
-              emptyText: (
-                <EmptyState
-                  title={t("adminUsage.empty")}
-                  description={t("adminUsage.emptyHint")}
-                  actionLabel={
-                    hasFilters ? t("adminUsage.clearFilters") : undefined
-                  }
-                  onAction={hasFilters ? clearFilters : undefined}
-                />
-              ),
-            }}
-            pagination={{
-              current: page,
-              pageSize,
-              total: data?.total ?? 0,
-              showSizeChanger: true,
-              pageSizeOptions: [10, 20, 50, 100],
-              showTotal: (total) =>
-                t("adminUsage.conversationCount", { count: total }),
-              onChange: (nextPage, nextPageSize) => {
-                setPage(nextPage);
-                setPageSize(nextPageSize);
-              },
-            }}
-          />
-        </section>
+        </div>
       </div>
+
+      {error ? (
+        <Alert
+          type="error"
+          showIcon
+          message={t("adminUsage.loadFailed")}
+          description={error}
+          style={{ marginBottom: 16 }}
+          action={
+            <Button size="small" onClick={() => void refresh()}>
+              {t("adminUsage.retry")}
+            </Button>
+          }
+        />
+      ) : null}
+
+      <ResizableTable<AdminConversationItem>
+        className={userStyles.userTable}
+        tableLayout="fixed"
+        storageKey="admin-usage-conversations-v1"
+        rowKey="thread_id"
+        size="middle"
+        loading={loading}
+        columns={tableColumns}
+        dataSource={data?.items ?? []}
+        rowClassName={styles.clickableRow}
+        scroll={isMobile ? { x: MOBILE_TABLE_WIDTH } : undefined}
+        onRow={(item) => ({
+          onClick: () => setDrawerThreadId(item.thread_id),
+        })}
+        locale={{
+          emptyText: (
+            <EmptyState
+              title={t("adminUsage.empty")}
+              description={t("adminUsage.emptyHint")}
+              actionLabel={
+                hasFilters ? t("adminUsage.clearFilters") : undefined
+              }
+              onAction={hasFilters ? clearFilters : undefined}
+            />
+          ),
+        }}
+        pagination={{
+          current: page,
+          pageSize,
+          total: data?.total ?? 0,
+          showSizeChanger: true,
+          pageSizeOptions: [10, 20, 50, 100],
+          showTotal: (total) =>
+            t("adminUsage.conversationCount", { count: total }),
+          onChange: (nextPage, nextPageSize) => {
+            setPage(nextPage);
+            setPageSize(nextPageSize);
+          },
+        }}
+      />
 
       <ConversationDrawer
         threadId={drawerThreadId}

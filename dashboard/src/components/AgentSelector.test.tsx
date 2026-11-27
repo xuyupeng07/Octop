@@ -58,6 +58,12 @@ const crew = fakeAgent({
   name: "调研团",
   kind: "team",
 });
+const sharedWriter = fakeAgent({
+  agent_id: "shared-writer",
+  name: "共享写手",
+  is_owner: false,
+  is_shared: true,
+});
 const remoteWriter = fakeAgent({
   agent_id: "bridge:c1:writer",
   name: "对端写手",
@@ -80,6 +86,15 @@ describe("AgentSelector groups", () => {
     state.agents = [writer, crew];
     state.activeAgentId = "writer";
     state.loading = false;
+  });
+
+  it("can include shared experts for chat-like panels", () => {
+    state.agents = [writer, sharedWriter];
+    state.activeAgentId = "shared-writer";
+
+    render(<AgentSelector variant="select" includeShared />);
+
+    expect(screen.getByText("共享写手")).toBeInTheDocument();
   });
 
   it("hides teams unless showTeams is on", () => {

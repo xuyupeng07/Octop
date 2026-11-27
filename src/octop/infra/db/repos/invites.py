@@ -151,6 +151,7 @@ class InviteRepo:
         display_name: str | None,
         locale: str,
         email: str | None = None,
+        phone: str | None = None,
         account_role: str = "user",
         permissions: list[str] | None = None,
         policies: list[tuple[str, str]] | None = None,
@@ -191,9 +192,9 @@ class InviteRepo:
             user_id = insert_returning_id(
                 conn,
                 "INSERT INTO users(username, password_hash, role, display_name, locale, "
-                "email, sso_provider_id, sso_subject, disabled, created_at, permissions, "
+                "email, phone, sso_provider_id, sso_subject, disabled, created_at, permissions, "
                 "role_name) "
-                "VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?, ?)",
                 (
                     username,
                     password_hash,
@@ -201,6 +202,7 @@ class InviteRepo:
                     display_name,
                     locale,
                     email,
+                    phone,
                     ts,
                     json.dumps(perm_list, ensure_ascii=False),
                     role_name if role_name is not None else invite.role_name,

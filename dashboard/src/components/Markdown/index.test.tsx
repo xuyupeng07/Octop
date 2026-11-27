@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Markdown from "./index";
@@ -40,6 +40,35 @@ vi.mock("react-i18next", () => ({
 const tableMarkdown = ["| Name | Note |", "| --- | --- |", "| A, B | x |"].join(
   "\n",
 );
+
+describe("workspace artifact links", () => {
+  it("opens a model-authored workspace file link in the chat dock", () => {
+    const onOpenArtifact = vi.fn();
+    render(
+      <Markdown
+        content="[访前简报.html](outbound/访前简报.html)"
+        agentId="9G7MCD"
+        onOpenArtifact={onOpenArtifact}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /访前简报\.html/ }));
+    expect(onOpenArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "9G7MCD",
+        relPath: "outbound/访前简报.html",
+        filename: "访前简报.html",
+      }),
+    );
+  });
+
+  it("leaves external links as normal anchors", () => {
+    render(<Markdown content="[docs](https://example.com/a)" agentId="main" />);
+    expect(screen.getByRole("link", { name: "docs" })).toHaveAttribute(
+      "href",
+      "https://example.com/a",
+    );
+  });
+});
 
 describe("Markdown table export toolbar", () => {
   beforeEach(() => {

@@ -11,6 +11,7 @@ import {
   toDockWorkspaceApiPath as toDockWorkspaceApiPathIo,
   toWorkspaceApiPath as toWorkspaceApiPathIo,
 } from "../../../utils/workspaceIoPath";
+import { canonicalWorkspacePath } from "../../../utils/agentHomePath";
 
 export {
   isHostAbsolutePath,
@@ -21,13 +22,13 @@ export {
 export const normalizeDockFilePath = normalizeIoPath;
 
 /**
- * Collapse agent-home absolute paths (and truncated ``/.octop/agents/…``
- * extracts) to a workspace-relative path for stable list / tab identity.
+ * Dock identity for a workspace path (list rows, tab ids, dedupe).
  *
- * ``/home/wally/.octop/agents/main/generated/a.pptx``,
- * ``C:/Users/wally/.octop/agents/main/generated/a.pptx``, and
- * ``/.octop/agents/main/generated/a.pptx`` all become
- * ``generated/a.pptx``.
+ * Delegates to the shared agent-home rule so the owner home
+ * (``/home/wally/.octop/agents/main/generated/a.pptx``), the per-viewer
+ * workspace (``/Users/me/.octop/agents/.users/main/4/generated/a.pptx``),
+ * truncated ``/.octop/agents/…`` extracts and the relative spelling all
+ * become ``generated/a.pptx``.
  *
  * Do **not** use this for download / file API paths — use
  * ``toDockWorkspaceApiPath`` so virtual ``root_dir`` failback still sees
@@ -37,47 +38,7 @@ export function canonicalizeDockFilePath(
   raw: string,
   agentId?: string | null,
 ): string {
-  const normalized = normalizeDockFilePath(raw);
-  if (!normalized) return "";
-  // Windows drive paths → posix-ish for marker matching.
-  let posix = normalized.replace(/\\/g, "/");
-  if (/^[A-Za-z]:[^/]/.test(posix)) {
-    posix = `${posix.slice(0, 2)}/${posix.slice(2)}`;
-  }
-  const lower = posix.toLowerCase();
-
-  if (agentId) {
-    const id = agentId.replace(/\\/g, "/");
-    const idLower = id.toLowerCase();
-    const markers = [`/.octop/agents/${idLower}/`, `.octop/agents/${idLower}/`];
-    for (const marker of markers) {
-      const idx = lower.lastIndexOf(marker);
-      if (idx >= 0) {
-        return posix.slice(idx + marker.length);
-      }
-    }
-    const agentRoot = `/.octop/agents/${idLower}`;
-    if (
-      lower === agentRoot ||
-      lower.endsWith(agentRoot) ||
-      lower === agentRoot.slice(1) ||
-      lower.endsWith(`.octop/agents/${idLower}`)
-    ) {
-      return "";
-    }
-  }
-
-  const anyAgent = posix.match(/(?:^|\/)\.octop\/agents\/[^/]+\/(.+)$/i);
-  if (anyAgent?.[1]) return anyAgent[1];
-
-  if (posix === "/workspace") return "";
-  // Only strip the virtual root ``/workspace/…`` — not host paths that happen
-  // to contain a directory named ``workspace`` (e.g. ``/Users/me/workspace/a.pptx``).
-  if (posix.startsWith("/workspace/")) {
-    return posix.slice("/workspace/".length);
-  }
-
-  return posix;
+  return canonicalWorkspacePath(raw, agentId);
 }
 
 /**

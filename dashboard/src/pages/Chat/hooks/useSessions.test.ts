@@ -78,6 +78,18 @@ describe("toSession / sortSessions ordering", () => {
     ]);
   });
 
+  it("trusts has_messages over a title for an empty thread", () => {
+    // Threads can keep a title and a bumped last_active while holding no
+    // message; the server's count-backed flag is the reliable signal.
+    const titled = toSession({
+      thread_id: "thr_titled",
+      title: "看起来有内容",
+      last_active: 10,
+      has_messages: false,
+    });
+    expect(titled.hasMessages).toBe(false);
+  });
+
   it("maps turn_active and awaiting_user onto the session", () => {
     const session = toSession({
       thread_id: "thr_work",
@@ -216,5 +228,30 @@ describe("useSessions agent switch", () => {
       });
     });
     expect(result.current.sessions[0]?.name).toBe("本会话");
+  });
+
+  it("keeps the open thread when a list refresh omits it mid-turn", async () => {
+    listMock.mockResolvedValue([threadRow("thr_old")]);
+    createMock.mockResolvedValue({ thread_id: "thr_new", session_key: "s" });
+
+    const { result } = renderHook(() => useSessions("agent-new"));
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+      expect(result.current.sessions.map((s) => s.id)).toEqual(["thr_old"]);
+    });
+
+    await act(async () => {
+      const created = result.current.createSession();
+      await created.resolvedId;
+    });
+    expect(result.current.sessions.some((s) => s.id === "thr_new")).toBe(true);
+
+    // The server still reports last_active=0 for the new thread and omits it
+    // from this page; the open thread must survive the refresh.
+    listMock.mockResolvedValue([threadRow("thr_old")]);
+    await act(async () => {
+      await result.current.fetchSessions("thr_new");
+    });
+    expect(result.current.sessions.map((s) => s.id)).toContain("thr_new");
   });
 });

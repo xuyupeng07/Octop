@@ -60,7 +60,12 @@ async def test_managed_turn_adds_connector_and_knowledge_specs() -> None:
     assert isinstance(configurable, dict)
     specs = configurable["acp_mcp_servers"]
     assert isinstance(specs, dict)
-    assert set(specs) == {"notes", "octop-knowledge", "octop-files"}
+    assert set(specs) == {
+        "notes",
+        "octop-knowledge",
+        "octop-files",
+        "octop-company-context",
+    }
     assert "/api/internal/mcp/files?token=" in specs["octop-files"]["url"]
     knowledge = specs["octop-knowledge"]
     assert knowledge["transport"] == "http"
@@ -117,7 +122,7 @@ async def test_ask_mode_does_not_attach_connectors() -> None:
     assert isinstance(configurable, dict)
     specs = configurable["acp_mcp_servers"]
     assert isinstance(specs, dict)
-    assert set(specs) == {"octop-files"}
+    assert set(specs) == {"octop-files", "octop-company-context"}
     note = configurable["acp_prompt_note"]
     assert isinstance(note, str)
     assert "send_file_to_user" in note

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App } from "antd";
 
 const TREE_COLLAPSED_KEY = "octop:workspace-drawer-tree-collapsed";
@@ -63,9 +63,10 @@ describe("WorkspaceDrawer embedded tree", () => {
     renderEmbedded();
 
     await waitFor(() => {
-      expect(
-        screen.getByRole("button", { name: "显示目录树" }),
-      ).toBeInTheDocument();
+      const toggle = screen.getByRole("button", { name: "显示目录树" });
+      expect(toggle).toBeInTheDocument();
+      // Same folder-tree glyph as the knowledge-base file navigation toggle.
+      expect(toggle.querySelector("svg.lucide-folder-tree")).toBeTruthy();
     });
     expect(screen.queryByRole("tree")).not.toBeInTheDocument();
   });
@@ -78,7 +79,31 @@ describe("WorkspaceDrawer embedded tree", () => {
       expect(screen.getByRole("tree")).toBeInTheDocument();
     });
     expect(
-      screen.getByRole("button", { name: "收起目录树" }),
-    ).toBeInTheDocument();
+      screen.getAllByRole("button", { name: "收起目录树" }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("keeps the tree toggle in the toolbar while expanded and toggles from there", async () => {
+    localStorage.setItem(TREE_COLLAPSED_KEY, "0");
+    renderEmbedded();
+
+    await waitFor(() => {
+      expect(screen.getByRole("tree")).toBeInTheDocument();
+    });
+    // The rail-edge collapse control shares the label; the toolbar toggle is
+    // the pressed one and must stay visible with the folder-tree glyph.
+    const toolbarToggle = screen
+      .getAllByRole("button", { name: "收起目录树" })
+      .find((button) => button.getAttribute("aria-pressed") === "true");
+    expect(toolbarToggle).toBeTruthy();
+    expect(toolbarToggle?.querySelector("svg.lucide-folder-tree")).toBeTruthy();
+
+    fireEvent.click(toolbarToggle!);
+    await waitFor(() => {
+      expect(screen.queryByRole("tree")).not.toBeInTheDocument();
+    });
+    const reopened = screen.getByRole("button", { name: "显示目录树" });
+    expect(reopened.getAttribute("aria-pressed")).toBe("false");
+    expect(reopened.querySelector("svg.lucide-folder-tree")).toBeTruthy();
   });
 });

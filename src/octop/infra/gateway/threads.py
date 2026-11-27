@@ -16,6 +16,9 @@ class ThreadRegistry:
     CHANNEL_DASHBOARD = "dashboard"
     CHANNEL_CLI = "cli"
     CHANNEL_MCP = "mcp"
+    # Dedicated surface for the company-context AI writer panel.  Threads on
+    # this channel stay out of the regular "new task" history and vice versa.
+    CHANNEL_COMPANY_CONTEXT = "company_context"
     CHAT_TYPE_DM = "dm"
     CHAT_TYPE_GROUP = "group"
 
@@ -26,6 +29,7 @@ class ThreadRegistry:
             cls.CHANNEL_DASHBOARD,
             cls.CHANNEL_CLI,
             cls.CHANNEL_MCP,
+            cls.CHANNEL_COMPANY_CONTEXT,
         }
 
     @classmethod
@@ -88,6 +92,15 @@ class ThreadRegistry:
         return ThreadRegistry.make_key(
             agent_id=agent_id,
             channel_type=ThreadRegistry.CHANNEL_DASHBOARD,
+            channel_subject_id=str(user_id),
+            channel_chat_type=ThreadRegistry.CHAT_TYPE_DM,
+        )
+
+    @staticmethod
+    def company_context_key(*, agent_id: str, user_id: int) -> str:
+        return ThreadRegistry.make_key(
+            agent_id=agent_id,
+            channel_type=ThreadRegistry.CHANNEL_COMPANY_CONTEXT,
             channel_subject_id=str(user_id),
             channel_chat_type=ThreadRegistry.CHAT_TYPE_DM,
         )
@@ -448,10 +461,22 @@ class ThreadRegistry:
         return self._threads.list_by_agent_user(agent_id=agent_id, user_id=user_id, limit=limit)
 
     def list_visible_threads(
-        self, *, agent_id: str, user_id: int, limit: int = 50
+        self,
+        *,
+        agent_id: str,
+        user_id: int,
+        limit: int = 50,
+        channel_type: str | None = None,
+        exclude_channel_type: str | None = None,
     ) -> list[ThreadRow]:
         """Threads this user owns, plus ones contributed on the same expert."""
-        return self._threads.list_visible(agent_id=agent_id, user_id=user_id, limit=limit)
+        return self._threads.list_visible(
+            agent_id=agent_id,
+            user_id=user_id,
+            limit=limit,
+            channel_type=channel_type,
+            exclude_channel_type=exclude_channel_type,
+        )
 
     def set_contributed(self, thread_id: str, contributed: bool) -> None:
         self._threads.set_contributed(thread_id, contributed)

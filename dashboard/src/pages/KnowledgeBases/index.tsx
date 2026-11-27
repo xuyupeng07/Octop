@@ -49,6 +49,7 @@ import {
   Folder,
   FolderInput,
   FolderPlus,
+  FolderTree,
   LayoutGrid,
   List as ListIcon,
   ListTree,
@@ -57,7 +58,6 @@ import {
   Minimize2,
   MoreHorizontal,
   Pencil,
-  PencilLine,
   Plus,
   RefreshCw,
   Search,
@@ -92,6 +92,10 @@ import {
 } from "../../components/AvatarPicker";
 import BetaBadge from "../../components/BetaBadge";
 import { OctopEmptyMascot } from "../../components/EmptyState";
+import {
+  KnowledgeBasesBodySkeleton,
+  ResourceListItemsSkeleton,
+} from "../../components/PageSkeleton/skeletons/resources";
 import DocumentPreviewCore from "../../components/DocumentPreviewCore";
 import DocumentPreviewLoading from "../../components/DocumentPreviewLoading";
 import Markdown from "../../components/Markdown";
@@ -108,6 +112,8 @@ import { useHorizontalResize } from "../../hooks/useHorizontalResize";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { useListPanelCollapsed } from "../../hooks/useListPanelCollapsed";
 import { useServerTimezone } from "../../hooks/useServerTimezone";
+import { usePageActivation } from "../../hooks/usePageActivation";
+import RailEdgeControl from "../../components/RailEdgeControl";
 import PageShell from "../../layouts/PageShell";
 import { apiErrorMessage, isNotFoundApiError } from "../../utils/apiError";
 import { saveBlobAsFile } from "../../utils/saveBlobAsFile";
@@ -734,6 +740,7 @@ export default function KnowledgeBasesPage() {
     size: sidebarWidth,
     isResizing,
     onResizeStart,
+    handleProps: sidebarResizeHandleProps,
   } = useHorizontalResize({
     min: 220,
     max: 480,
@@ -746,13 +753,35 @@ export default function KnowledgeBasesPage() {
     useListPanelCollapsed("octop:knowledge-bases:doc-tree-collapsed", {
       defaultCollapsed: true,
     });
-  const { size: docTreeWidth, onResizeStart: onDocTreeResizeStart } =
-    useHorizontalResize({
-      min: 180,
-      max: 420,
-      defaultSize: 220,
-      storageKey: "octop:knowledge-bases:doc-tree-width",
-    });
+  const {
+    size: docTreeWidth,
+    isResizing: docTreeIsResizing,
+    onResizeStart: onDocTreeResizeStart,
+    handleProps: docTreeResizeHandleProps,
+  } = useHorizontalResize({
+    min: 180,
+    max: 420,
+    defaultSize: 220,
+    storageKey: "octop:knowledge-bases:doc-tree-width",
+  });
+  const listPanelRef = useRef<HTMLElement | null>(null);
+  const docTreePaneRef = useRef<HTMLElement | null>(null);
+
+  // Folded panels stay mounted so their width transition has content to clip;
+  // inert keeps them out of the tab order while they are zero-width.
+  useEffect(() => {
+    const element = listPanelRef.current;
+    if (!element) return;
+    if (!isMobile && listPanelCollapsed) element.setAttribute("inert", "");
+    else element.removeAttribute("inert");
+  }, [isMobile, listPanelCollapsed]);
+
+  useEffect(() => {
+    const element = docTreePaneRef.current;
+    if (!element) return;
+    if (!isMobile && docTreeCollapsed) element.setAttribute("inert", "");
+    else element.removeAttribute("inert");
+  }, [docTreeCollapsed, isMobile]);
 
   const canManageSelected = Boolean(
     selected && canManageKnowledgeBase(selected, user),
@@ -1138,6 +1167,12 @@ export default function KnowledgeBasesPage() {
       setLoading(false),
     );
   }, [loadBases, loadCapability]);
+
+  // Returning to the page must not reuse an indefinitely stale list.
+  // Capability is installation-level and can leave setting drafts alone.
+  usePageActivation(() => {
+    void loadBases();
+  });
 
   useEffect(() => {
     const indexing = documents.some(
@@ -2208,7 +2243,7 @@ export default function KnowledgeBasesPage() {
                 <Button
                   type="text"
                   size="small"
-                  icon={<PencilLine size={14} />}
+                  icon={<Pencil size={14} />}
                   aria-label={t("knowledgeBases.renameFolder")}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -2275,7 +2310,7 @@ export default function KnowledgeBasesPage() {
                   openRenameFile(document);
                 }}
               >
-                <PencilLine size={13} strokeWidth={2} aria-hidden />
+                <Pencil size={13} strokeWidth={2} aria-hidden />
               </button>
             </Tooltip>
           ) : null}
@@ -2287,7 +2322,6 @@ export default function KnowledgeBasesPage() {
 
   const showListPane = !isMobile || mobilePane === "list";
   const showDetailPane = !isMobile || mobilePane === "detail";
-  const showListPanel = showListPane && (isMobile || !listPanelCollapsed);
   const showEnableGuide = !loading && !usable;
   const showEmptyGuide = !loading && usable && bases.length === 0;
   const emptyLayoutClassName = styles.emptyLayout;
@@ -2305,7 +2339,7 @@ export default function KnowledgeBasesPage() {
       subtitle={t("knowledgeBases.subtitle")}
       fill
       actions={
-        canConfigureKb ? (
+        canConfigureKb && (loading || showEnableGuide || showEmptyGuide) ? (
           <Button icon={<Settings size={15} />} onClick={openSettings}>
             {t("knowledgeBases.settingsTitle")}
           </Button>
@@ -2313,11 +2347,7 @@ export default function KnowledgeBasesPage() {
       }
     >
       {loading ? (
-        <div className={emptyLayoutClassName}>
-          <div className={styles.centered}>
-            <Spin />
-          </div>
-        </div>
+        <KnowledgeBasesBodySkeleton />
       ) : showEnableGuide ? (
         <div className={emptyLayoutClassName}>
           <StreamSetupGuide
@@ -2401,6 +2431,7 @@ export default function KnowledgeBasesPage() {
             styles.layout,
             isResizing && styles.layoutResizing,
             isMobile && styles.layoutMobile,
+            !isMobile && listPanelCollapsed && styles.layoutCollapsed,
           )}
           style={
             {
@@ -2408,12 +2439,35 @@ export default function KnowledgeBasesPage() {
             } as CSSProperties
           }
         >
-          {showListPanel ? (
-            <aside className={styles.baseList}>
+          {showListPane ? (
+            <aside
+              ref={listPanelRef}
+              className={cx(
+                styles.baseList,
+                !isMobile && listPanelCollapsed && styles.baseListCollapsed,
+                isResizing && styles.baseListResizing,
+              )}
+              style={
+                isMobile
+                  ? undefined
+                  : { width: listPanelCollapsed ? 0 : sidebarWidth }
+              }
+              aria-hidden={!isMobile && listPanelCollapsed ? true : undefined}
+            >
               <div className={styles.listPanelHeader}>
                 <span className={styles.listPanelTitle}>
                   {t("knowledgeBases.title")}
                 </span>
+                {canConfigureKb ? (
+                  <Button
+                    size="small"
+                    className={styles.listPanelSettings}
+                    icon={<Settings size={14} />}
+                    onClick={openSettings}
+                  >
+                    {t("knowledgeBases.settingsTitle")}
+                  </Button>
+                ) : null}
               </div>
               <div className={styles.listActions}>
                 <Button
@@ -2433,9 +2487,7 @@ export default function KnowledgeBasesPage() {
                 </Tooltip>
               </div>
               {loading ? (
-                <div className={styles.centered}>
-                  <Spin />
-                </div>
+                <ResourceListItemsSkeleton count={4} />
               ) : (
                 <List
                   className={styles.list}
@@ -2565,50 +2617,21 @@ export default function KnowledgeBasesPage() {
             </aside>
           ) : null}
           {!isMobile ? (
-            <div
-              data-split-divider=""
-              className={cx(
-                styles.splitDivider,
-                listPanelCollapsed && styles.splitDividerCollapsed,
-              )}
-            >
-              {!listPanelCollapsed ? (
-                <div
-                  className={styles.resizeHandle}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label={t("knowledgeBases.resizeSidebar")}
-                  onPointerDown={onResizeStart}
-                />
-              ) : null}
-              <Tooltip
-                title={
+            <div data-split-divider="" className={styles.splitDivider}>
+              <RailEdgeControl
+                expanded={!listPanelCollapsed}
+                placement="center"
+                side="end"
+                onToggle={toggleListPanel}
+                label={
                   listPanelCollapsed
                     ? t("knowledgeBases.expandListPanel")
                     : t("knowledgeBases.collapseListPanel")
                 }
-              >
-                <button
-                  type="button"
-                  className={styles.listPanelEdgeToggle}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    toggleListPanel();
-                  }}
-                  onMouseDown={(event) => event.stopPropagation()}
-                  aria-label={
-                    listPanelCollapsed
-                      ? t("knowledgeBases.expandListPanel")
-                      : t("knowledgeBases.collapseListPanel")
-                  }
-                >
-                  {listPanelCollapsed ? (
-                    <ChevronRight size={14} strokeWidth={2} />
-                  ) : (
-                    <ChevronLeft size={14} strokeWidth={2} />
-                  )}
-                </button>
-              </Tooltip>
+                onResizeStart={listPanelCollapsed ? undefined : onResizeStart}
+                resizeLabel={t("knowledgeBases.resizeSidebar")}
+                resizeGripProps={sidebarResizeHandleProps}
+              />
             </div>
           ) : null}
           {showDetailPane ? (
@@ -2673,7 +2696,28 @@ export default function KnowledgeBasesPage() {
                         >
                           <ChevronLeft size={18} />
                         </button>
-                      ) : null}
+                      ) : (
+                        <Tooltip
+                          title={
+                            docTreeCollapsed
+                              ? t("knowledgeBases.showDocTree")
+                              : t("knowledgeBases.hideDocTree")
+                          }
+                        >
+                          <Button
+                            type="text"
+                            className={styles.treeToggle}
+                            icon={<FolderTree size={15} />}
+                            aria-pressed={!docTreeCollapsed}
+                            aria-label={
+                              docTreeCollapsed
+                                ? t("knowledgeBases.showDocTree")
+                                : t("knowledgeBases.hideDocTree")
+                            }
+                            onClick={toggleDocTree}
+                          />
+                        </Tooltip>
+                      )}
                       <nav
                         className={styles.pathBreadcrumb}
                         aria-label={t("knowledgeBases.pathBreadcrumb")}
@@ -2844,10 +2888,16 @@ export default function KnowledgeBasesPage() {
                       !isMobile && styles.docsSplitFramed,
                     )}
                   >
-                    {!isMobile && !docTreeCollapsed ? (
+                    {!isMobile ? (
                       <aside
-                        className={styles.docTreePane}
-                        style={{ width: docTreeWidth }}
+                        ref={docTreePaneRef}
+                        className={cx(
+                          styles.docTreePane,
+                          docTreeCollapsed && styles.docTreePaneCollapsed,
+                          docTreeIsResizing && styles.docTreePaneResizing,
+                        )}
+                        style={{ width: docTreeCollapsed ? 0 : docTreeWidth }}
+                        aria-hidden={docTreeCollapsed ? true : undefined}
                         aria-label={t("knowledgeBases.docTree")}
                       >
                         <div className={styles.docTreeHeader}>
@@ -2873,51 +2923,22 @@ export default function KnowledgeBasesPage() {
                         </div>
                       </aside>
                     ) : null}
-                    {!isMobile ? (
+                    {/* Hidden tree leaves no rail: the toolbar toggle reopens it,
+                        so a pill floating on the card edge is avoided. */}
+                    {!isMobile && !docTreeCollapsed ? (
                       <div
                         data-split-divider=""
-                        className={cx(
-                          styles.docTreeDivider,
-                          docTreeCollapsed && styles.docTreeDividerCollapsed,
-                        )}
+                        className={styles.splitDivider}
                       >
-                        {!docTreeCollapsed ? (
-                          <div
-                            className={styles.docTreeResize}
-                            role="separator"
-                            aria-orientation="vertical"
-                            aria-label={t("knowledgeBases.resizeDocTree")}
-                            onPointerDown={onDocTreeResizeStart}
-                          />
-                        ) : null}
-                        <Tooltip
-                          title={
-                            docTreeCollapsed
-                              ? t("knowledgeBases.showDocTree")
-                              : t("knowledgeBases.hideDocTree")
-                          }
-                        >
-                          <button
-                            type="button"
-                            className={styles.docTreeToggle}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              toggleDocTree();
-                            }}
-                            onMouseDown={(event) => event.stopPropagation()}
-                            aria-label={
-                              docTreeCollapsed
-                                ? t("knowledgeBases.showDocTree")
-                                : t("knowledgeBases.hideDocTree")
-                            }
-                          >
-                            {docTreeCollapsed ? (
-                              <ChevronRight size={14} strokeWidth={2} />
-                            ) : (
-                              <ChevronLeft size={14} strokeWidth={2} />
-                            )}
-                          </button>
-                        </Tooltip>
+                        <RailEdgeControl
+                          expanded
+                          side="end"
+                          onToggle={toggleDocTree}
+                          label={t("knowledgeBases.hideDocTree")}
+                          onResizeStart={onDocTreeResizeStart}
+                          resizeLabel={t("knowledgeBases.resizeDocTree")}
+                          resizeGripProps={docTreeResizeHandleProps}
+                        />
                       </div>
                     ) : null}
                     <div className={styles.docsMain}>

@@ -1,22 +1,5 @@
 /* Chat input shell */
 /* ---------- Chat input ---------- */
-.runUsageBar {
-  max-width: var(--chat-column-max, 960px);
-  width: calc(100% - 2 * var(--chat-column-pad-x, 32px));
-  margin: 0 auto 6px;
-  padding: 0 2px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
-  color: var(--fn-text-quaternary);
-  user-select: none;
-  flex-shrink: 0;
-
-  @media (max-width: 767px) {
-    width: calc(100% - 24px);
-  }
-}
 
 .askQuestionDock {
   /* The dock itself does not scroll. A docked ask card caps its own height
@@ -72,14 +55,54 @@
   }
 }
 
+/* AI-content notice: one centred line under the composer, kept out of the way. */
 .aiDisclaimer {
   max-width: var(--chat-column-max, 960px);
+  width: 100%;
   margin: 8px auto 0;
   padding: 0;
-  font-size: 10px;
-  color: var(--fn-text-quaternary);
-  text-align: center;
+  color: var(--fn-text-tertiary);
+  font-size: 11px;
   line-height: 1.4;
+  text-align: center;
+}
+
+/* Composer + floating slash palette. The palette is absolutely positioned
+   against this shell, so opening it never reflows the conversation above. */
+.composerShell {
+  --slash-palette-height: 0px;
+  position: relative;
+  z-index: 20;
+  max-width: var(--chat-column-max, 960px);
+  min-width: 280px;
+  margin: 0 auto;
+}
+
+/* One outline for the joined card, so the palette and composer can never show
+   different highlight edges at the seam. Height comes from the measured menu. */
+.composerShellPalette::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: calc(0px - var(--slash-palette-height));
+  z-index: 41;
+  border: 1px solid var(--fn-color-brand-border);
+  border-radius: 16px 16px 20px 20px;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--fn-color-brand) 15%, transparent),
+    0 0 32px 6px color-mix(in srgb, var(--fn-color-brand) 9%, transparent);
+  pointer-events: none;
+}
+
+/* Rose highlight (reference style): tinted edge, a 4px inner halo and a wide
+   soft outer glow, so the composer sits in light rather than on a hard ring. */
+.composerHighlight() {
+  border-color: var(--fn-color-brand-border);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--fn-color-brand) 15%, transparent),
+    0 0 32px 6px color-mix(in srgb, var(--fn-color-brand) 9%, transparent);
 }
 
 .inputWrapper {
@@ -98,12 +121,31 @@
     box-shadow var(--fn-transition-fast);
 
   &:focus-within {
-    border-color: var(--fn-color-brand);
-    box-shadow: 0 0 0 2px var(--fn-color-brand-glow);
+    .composerHighlight();
   }
 
   @media (max-width: 767px) {
     padding: 8px 8px 6px 14px;
+  }
+}
+
+/* Content in the composer keeps the whole border highlighted without focus. */
+.inputWrapper.inputWrapperFilled {
+  .composerHighlight();
+}
+
+/* The palette is open: composer and palette paint as one card, so the shared
+   edge is square and the highlight wraps the joined outline. */
+/* While the palette is open the shell pseudo-element owns the outline. */
+.inputWrapper.inputWrapperAttached {
+  border-color: transparent;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  box-shadow: none;
+
+  &:focus-within {
+    border-color: transparent;
+    box-shadow: none;
   }
 }
 
@@ -277,13 +319,22 @@
 
 /* Active state for toggle buttons (connectors, etc.) */
 .secondaryBtnActive {
-  color: #2563eb !important;
-  background: rgba(37, 99, 235, 0.12) !important;
-  box-shadow: inset 0 0 0 1.5px rgba(37, 99, 235, 0.35);
+  color: var(--fn-color-brand) !important;
+  background: color-mix(
+    in srgb,
+    var(--fn-color-brand) 12%,
+    transparent
+  ) !important;
+  box-shadow: inset 0 0 0 1.5px
+    color-mix(in srgb, var(--fn-color-brand) 35%, transparent);
 
   &:hover {
-    color: #1d4ed8 !important;
-    background: rgba(37, 99, 235, 0.18) !important;
+    color: var(--fn-color-brand-hover) !important;
+    background: color-mix(
+      in srgb,
+      var(--fn-color-brand) 18%,
+      transparent
+    ) !important;
   }
 }
 
@@ -334,7 +385,7 @@
   line-height: 15px;
   text-align: center;
   color: #fff;
-  background: #2563eb;
+  background: var(--fn-color-brand);
   box-shadow: 0 0 0 1.5px var(--fn-bg-elevated, #fff);
   pointer-events: none;
 }
@@ -524,6 +575,47 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Billed totals for the whole conversation, under the window composition. */
+.contextUsageSession {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fn-border-secondary);
+}
+
+.contextUsageSessionTitle {
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--fn-text-tertiary);
+}
+
+.contextUsageSessionStats {
+  display: flex;
+  gap: 12px;
+}
+
+.contextUsageSessionStat {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.contextUsageSessionLabel {
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--fn-text-tertiary);
+  white-space: nowrap;
+}
+
+.contextUsageSessionValue {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--fn-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .contextRingSvg {
   width: 32px;
   height: 32px;
@@ -622,10 +714,6 @@
 
   &::-webkit-scrollbar {
     width: 4px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background: var(--fn-border-primary);
-    border-radius: 2px;
   }
 }
 
@@ -732,10 +820,6 @@
 
   &::-webkit-scrollbar {
     height: 4px;
-  }
-  &::-webkit-scrollbar-thumb {
-    background: var(--fn-border-primary);
-    border-radius: 2px;
   }
 }
 
@@ -915,8 +999,12 @@
     padding-inline: var(--chat-column-pad-x-narrow, 12px);
   }
 
+  .composerShell,
   .inputWrapper {
     min-width: 0;
+  }
+
+  .inputWrapper {
     padding-inline: 8px;
   }
 

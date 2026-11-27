@@ -1,0 +1,53 @@
+/* Canonical dashboard card chrome.
+ *
+ * Synced with the "支持存储类型" cards (`CatalogTypeCard`): every content card
+ * grid (experts, teams, skill packages, skills) uses the same neutral shell
+ * and the same accent-tinted hover/selected states.
+ *
+ * Set `--card-accent` on the card to give it its own hover colour. Catalog /
+ * storage cards already expose `--catalog-accent`; the fallback chain keeps
+ * both working.
+ */
+
+#octop-card-shell() {
+  background: var(--fn-bg-primary);
+  border: 2px solid var(--fn-card-border-normal);
+  border-radius: var(--fn-radius-lg);
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    transform 0.2s,
+    box-shadow 0.2s;
+}
+
+#octop-card-hover() {
+  border-color: var(
+    --card-accent,
+    var(--catalog-accent, var(--fn-color-brand))
+  );
+  background: color-mix(
+    in srgb,
+    var(--card-accent, var(--catalog-accent, var(--fn-color-brand))) 4%,
+    var(--fn-bg-primary)
+  );
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+
+  @media (max-width: 767px) {
+    transform: none;
+  }
+}
+
+#octop-card-selected() {
+  border-color: var(
+    --card-accent,
+    var(--catalog-accent, var(--fn-color-brand))
+  );
+  background: color-mix(
+    in srgb,
+    var(--card-accent, var(--catalog-accent, var(--fn-color-brand))) 4%,
+    var(--fn-bg-primary)
+  );
+  transform: none;
+  box-shadow: none;
+}

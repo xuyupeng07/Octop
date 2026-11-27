@@ -9,9 +9,11 @@ import {
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
   ReactNode,
 } from "react";
 import { Alert, Button, Select, Space, Spin, Tooltip } from "antd";
+import RailEdgeControl from "../../../components/RailEdgeControl";
 import { message } from "@/utils/antdMessage";
 import {
   Bot,
@@ -360,8 +362,8 @@ export default function RemoteAndroidPage({
     });
   }, []);
 
-  const handleShellSplitResizeMouseDown = useCallback(
-    (e: ReactMouseEvent<HTMLDivElement>) => {
+  const handleShellSplitResizeStart = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
       e.preventDefault();
       e.stopPropagation();
       const startX = e.clientX;
@@ -1477,16 +1479,19 @@ export default function RemoteAndroidPage({
                 </div>
               ) : null}
               {desktopShellOpen ? (
-                <div
-                  className={styles.splitHandle}
-                  onMouseDown={handleShellSplitResizeMouseDown}
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label={t(
-                    "remoteAndroid.shellSplitHandle",
-                    "Resize shell panel",
-                  )}
-                />
+                <div data-split-divider="" className={styles.splitDivider}>
+                  <RailEdgeControl
+                    expanded
+                    side="end"
+                    showToggle={false}
+                    onToggle={() => undefined}
+                    onResizeStart={handleShellSplitResizeStart}
+                    resizeLabel={t(
+                      "remoteAndroid.shellSplitHandle",
+                      "Resize shell panel",
+                    )}
+                  />
+                </div>
               ) : null}
               {mountShellPanel ? (
                 <div

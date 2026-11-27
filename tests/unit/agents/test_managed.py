@@ -81,11 +81,11 @@ def test_preserve_drops_a_session_mode_the_runner_does_not_offer() -> None:
     assert restored["managed_session_mode"] == "plan"
 
 
-def test_preserve_keeps_an_enabled_memory_setting() -> None:
+def test_preserve_forces_memory_off_for_managed_experts() -> None:
     config = {"memory": {"memory_enabled": True, "memory_capture_enabled": True}}
     preserve_managed_config(config, {"managed_runner": "opencode"})
-    assert config["memory"]["memory_enabled"] is True
-    assert config["memory"]["memory_capture_enabled"] is True
+    assert config["memory"]["memory_enabled"] is False
+    assert config["memory"]["memory_capture_enabled"] is False
     assert config["memory"]["memory_recall_inject_enabled"] is False
 
     later: dict[str, Any] = {"workspace_dir": "/work"}
@@ -93,7 +93,7 @@ def test_preserve_keeps_an_enabled_memory_setting() -> None:
         later,
         {"managed_runner": "opencode", "memory": {"memory_enabled": True}},
     )
-    assert later["memory"]["memory_enabled"] is True
+    assert later["memory"]["memory_enabled"] is False
 
 
 def test_managed_template_is_programming_seed() -> None:

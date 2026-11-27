@@ -427,80 +427,22 @@
   width: min(420px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
+  /* Same arrangement as the inline slash palette (.slashMenu): the gutter sits
+     outside the scroll port, so the sticky group title pins flush with the top
+     of the list instead of letting a scrolled row peek out above it. */
+  padding: 6px;
   background: var(--fn-bg-elevated, #fff);
 }
 
-.slashPickerItem {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  min-width: 0;
-  padding: 5px 6px;
-  border: none;
-  border-radius: var(--fn-radius-sm);
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  transition: background 0.15s ease;
-
-  &:hover {
-    background: var(--fn-bg-hover, rgba(0, 0, 0, 0.04));
-  }
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .shortcutPickerIcon {
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
-  }
-
-  .skillPickerName {
-    font-size: 12px;
-    line-height: 1.3;
-  }
-
-  .skillPickerDesc {
-    font-size: 10px;
-    line-height: 1.25;
-  }
-}
-
 .shortcutPickerPanel .skillPickerList {
-  padding: 6px 8px;
-  max-height: 300px;
+  padding: 0;
+  max-height: 320px;
 }
 
 .skillPickerSearch {
   position: relative;
   padding: 10px 12px;
   border-bottom: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.06));
-}
-
-.skillPickerSearchInput {
-  width: 100%;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: 13px;
-  color: var(--fn-text-primary);
-  padding-right: 26px;
-
-  &::placeholder {
-    color: var(--fn-text-quaternary);
-  }
-}
-
-.skillPickerSearchIcon {
-  position: absolute;
-  right: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--fn-text-quaternary);
-  pointer-events: none;
 }
 
 .skillPickerList {
@@ -731,17 +673,6 @@
   background: rgba(14, 165, 233, 0.12);
 }
 
-.shortcutPickerIcon {
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: 9px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
 .shortcutPickerIconViolet {
   background: rgba(124, 58, 237, 0.12);
   color: #7c3aed;
@@ -890,7 +821,11 @@
   }
 }
 
+/* App uses ConfigProvider prefixCls="octop"; keep ant-* as fallback. */
 .plusMenuPopover {
+  :global(.octop-popover-content),
+  :global(.octop-popover-inner),
+  :global(.octop-popover-inner-content),
   :global(.ant-popover-content),
   :global(.ant-popover-inner),
   :global(.ant-popover-inner-content) {
@@ -898,6 +833,7 @@
     height: auto;
   }
 
+  :global(.octop-popover-inner),
   :global(.ant-popover-inner) {
     padding: 0;
     background: transparent;
@@ -1144,7 +1080,7 @@
   font-weight: 600;
   line-height: 16px;
   color: #fff;
-  background: #2563eb;
+  background: var(--fn-color-brand);
   position: relative;
   top: 1px;
 }

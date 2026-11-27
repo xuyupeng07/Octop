@@ -34,7 +34,7 @@ describe("collectChatFilePaths", () => {
     expect(paths).toEqual(["generated/report.pptx"]);
   });
 
-  it("scans tool output when args have no path", () => {
+  it("does not scan tool output when args have no path", () => {
     const paths = collectChatFilePaths([
       toolMsg({
         name: "write_file",
@@ -42,6 +42,29 @@ describe("collectChatFilePaths", () => {
         output: "Wrote /home/wally/.octop/agents/A1/outbound/notes.md",
       }),
     ]);
-    expect(paths).toEqual(["/home/wally/.octop/agents/A1/outbound/notes.md"]);
+    expect(paths).toEqual([]);
+  });
+
+  it("skips harness state files the workspace UI cannot open", () => {
+    const paths = collectChatFilePaths([
+      toolMsg({
+        name: "write_file",
+        arguments: JSON.stringify({
+          file_path:
+            "/Users/wally/.octop/agents/.users/6RBNQW/3/.octop/.bootstrapped",
+          content: "",
+        }),
+        output: "Updated .bootstrapped",
+      }),
+      toolMsg({
+        name: "write_file",
+        arguments: JSON.stringify({ file_path: "skills/demo/SKILL.md" }),
+      }),
+      toolMsg({
+        name: "write_file",
+        arguments: JSON.stringify({ file_path: "outbound/report.md" }),
+      }),
+    ]);
+    expect(paths).toEqual(["outbound/report.md"]);
   });
 });

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { octopThreadsApi } from "../../../api/modules/octopThreads";
 import { octopAgentsApi } from "../../../api/modules/octopAgents";
 import * as chatStore from "./chatStore";
@@ -19,7 +19,6 @@ interface UseChatNavigationParams {
   activeThreadId: string | null;
   sessions: Session[];
   sessionsLoading: boolean;
-  prefillInputRef: React.MutableRefObject<string>;
   loadHistory: (threadId: string) => Promise<void>;
   clearMessages: () => void;
   ensureThreadInList: (threadId: string) => Promise<ThreadProbeResult>;
@@ -34,7 +33,6 @@ export function useChatNavigation({
   activeThreadId,
   sessions,
   sessionsLoading,
-  prefillInputRef,
   loadHistory,
   clearMessages,
   ensureThreadInList,
@@ -42,15 +40,6 @@ export function useChatNavigation({
   refreshAgents,
 }: UseChatNavigationParams) {
   const navigate = useNavigate();
-  const location = useLocation();
-  // One-shot blank-chat intent from minimal nav "+" on non-chat routes.
-  const preferEmptyChatRef = useRef(false);
-
-  useLayoutEffect(() => {
-    if (!(location.state as { newChat?: boolean } | null)?.newChat) return;
-    preferEmptyChatRef.current = true;
-    navigate(location.pathname, { replace: true, state: null });
-  }, [location.state, navigate, location.pathname]);
 
   useEffect(() => {
     if (!resolvedAgentId) return;
@@ -115,10 +104,12 @@ export function useChatNavigation({
     });
   }, [activeThreadId, resolvedAgentId, fetchSessions, loadHistory]);
 
-  const initialNavDone = useRef<string | null>(null);
   const chatUrlStateRef = useRef<{ agentId?: string; threadId?: string }>({});
 
-  useEffect(() => {
+  // A thread id that moved under a different expert belongs to the previous
+  // expert's conversation. Reset before paint, otherwise its messages show for
+  // one frame under the new expert's URL.
+  useLayoutEffect(() => {
     const prev = chatUrlStateRef.current;
     if (
       routeAgentId &&
@@ -127,47 +118,36 @@ export function useChatNavigation({
       threadId &&
       threadId === prev.threadId
     ) {
-      initialNavDone.current = null;
       navigate(`/chat/${routeAgentId}`, { replace: true });
       clearMessages();
     }
     chatUrlStateRef.current = { agentId: routeAgentId, threadId };
   }, [routeAgentId, threadId, navigate, clearMessages]);
 
+  // A chat URL without a thread id is the new-task view, so a refresh keeps the
+  // blank task instead of reopening the expert's latest conversation. Only the
+  // bare `/chat` entry (no expert segment yet) forwards to the resolved expert.
   useEffect(() => {
-    if (sessionsLoading || prefillInputRef.current) return;
-    const agent = resolvedAgentId;
-    if (!agent) return;
-    if (threadId) {
-      initialNavDone.current = agent;
-      return;
-    }
-    if (initialNavDone.current === agent) return;
-    initialNavDone.current = agent;
-    if (preferEmptyChatRef.current) {
-      preferEmptyChatRef.current = false;
-      return;
-    }
-    if (sessions.length > 0) {
-      const preferred = pickPreferredSession(sessions);
-      if (preferred) {
-        void octopThreadsApi.rebind(agent, preferred.id).catch(() => {});
-        navigate(`/chat/${agent}/${preferred.id}`, { replace: true });
-      }
-    } else if (!routeAgentId) {
-      navigate(`/chat/${agent}`, { replace: true });
-    }
-  }, [
-    sessions,
-    sessionsLoading,
-    threadId,
-    resolvedAgentId,
-    routeAgentId,
-    navigate,
-    prefillInputRef,
-  ]);
+    if (!resolvedAgentId || routeAgentId || threadId) return;
+    navigate(`/chat/${resolvedAgentId}`, { replace: true });
+  }, [resolvedAgentId, routeAgentId, threadId, navigate]);
 
   const ensureThreadAttemptRef = useRef<string | null>(null);
+  // A thread that is missing from the loaded session page is probed before we
+  // treat it as stale. Until that probe settles, a failed history request is
+  // expected (the page is about to redirect), so the UI must not report it.
+  const [threadLookupSettled, setThreadLookupSettled] = useState<{
+    agent: string;
+    thread: string;
+  } | null>(null);
+  const threadLookupPending = Boolean(
+    threadId &&
+      !sessions.some((session) => session.id === threadId) &&
+      !(
+        threadLookupSettled?.agent === resolvedAgentId &&
+        threadLookupSettled?.thread === threadId
+      ),
+  );
   useEffect(() => {
     ensureThreadAttemptRef.current = null;
   }, [resolvedAgentId]);
@@ -195,7 +175,12 @@ export function useChatNavigation({
     void ensureThreadInList(threadId).then((result) => {
       if (ensureThreadAttemptRef.current !== attemptKey) return;
       // Only rewrite when the probe confirms absence — keep URL on found/unknown.
-      if (result !== "missing") return;
+      // A confirmed-missing thread navigates away, so only the kept URLs settle
+      // the lookup and let a failed history surface its retry affordance.
+      if (result !== "missing") {
+        setThreadLookupSettled({ agent: resolvedAgentId, thread: threadId });
+        return;
+      }
       const preferred = pickPreferredSession(sessions);
       if (preferred) {
         void octopThreadsApi
@@ -215,15 +200,5 @@ export function useChatNavigation({
     ensureThreadInList,
   ]);
 
-  const resetNavForAgentSwitch = () => {
-    initialNavDone.current = null;
-    ensureThreadAttemptRef.current = null;
-    preferEmptyChatRef.current = false;
-  };
-
-  const markInitialNavDone = (agentId: string) => {
-    initialNavDone.current = agentId;
-  };
-
-  return { resetNavForAgentSwitch, markInitialNavDone };
+  return { threadLookupPending };
 }

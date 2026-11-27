@@ -4,7 +4,7 @@ import { Alert, App, Button, Empty, Form, Switch } from "antd";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import PageShell from "../../../layouts/PageShell";
-import { CardSkeleton } from "../../../components/Skeleton";
+import { ChannelCardsGridSkeleton } from "../../../components/PageSkeleton/skeletons/resources";
 import PeerOnlyRemoteAlert from "../../../components/PeerOnlyRemoteAlert";
 import { acpApi, type AcpHostStatus } from "../../../api/modules/acp";
 import {
@@ -358,7 +358,7 @@ export function ACPPanel({ agentId: agentIdProp }: ACPPanelProps = {}) {
       ) : null}
 
       {runnersLoading && cards.length === 0 ? (
-        <CardSkeleton count={4} />
+        <ChannelCardsGridSkeleton count={4} />
       ) : (
         <div className={channelStyles.channelsGrid}>
           {cards.map(({ key, cfg }) => (

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import SmoothCollapse from "../../../components/SmoothCollapse";
 import styles from "../index.module.less";
 
 /**
@@ -34,7 +35,7 @@ export default function MoreConfigCollapse({
           />
         </span>
       </button>
-      <div style={open ? undefined : { display: "none" }}>{children}</div>
+      <SmoothCollapse open={open}>{children}</SmoothCollapse>
     </div>
   );
 }

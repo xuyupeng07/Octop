@@ -1,12 +1,13 @@
 // dashboard/src/pages/Agent/Skills/components/SkillHubTab.tsx
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { Button, Input, Spin, Tag, Segmented } from "antd";
+import { Button, Spin, Tag, Segmented } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import { CircleCheck, Download, Link, RefreshCw, Zap } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { request } from "../../../../api/request";
 import { apiErrorMessage } from "../../../../utils/apiError";
+import SearchField from "../../../../components/SearchField";
 import { SkillHubDetailDrawer } from "./SkillHubDetailDrawer";
 import type { SkillHubSkill } from "./SkillHubDetailDrawer";
 import { loadRankingsCache, saveRankingsCache } from "./skillHubCache";
@@ -368,13 +369,13 @@ export default function SkillHubTab({
   return (
     <div className={styles.skillHubContainer}>
       <div className={styles.skillHubToolbar}>
-        <Input
+        <SearchField
           className={styles.skillHubSearch}
+          clearable
           placeholder={t("skills.searchSkillHub")}
           value={searchKeyword}
-          onChange={(e) => setSearchKeyword(e.target.value)}
-          allowClear
-          suffix={searching ? <Spin size="small" /> : undefined}
+          onChange={setSearchKeyword}
+          trailing={searching ? <Spin size="small" /> : undefined}
         />
         <Button
           icon={<Link size={14} />}

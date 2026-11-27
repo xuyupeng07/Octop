@@ -1,5 +1,6 @@
 import type { HitlPendingPayload, HitlSessionPolicy } from "../types/hitl";
 import { request } from "../request";
+import { canonicalWorkspacePath } from "../../utils/agentHomePath";
 
 /** Workspace file produced in a thread; ``agent_id`` is the producer. */
 export type ThreadArtifact = {
@@ -10,6 +11,10 @@ export type ThreadArtifact = {
 /**
  * Prefer ``artifact_refs``; fall back to legacy ``artifacts`` (strings or
  * objects) so older servers / clients keep working.
+ *
+ * Entries dedupe on the canonical workspace path, so one file recorded both
+ * workspace-relative and host-absolute (owner or per-viewer agent home) keeps
+ * a single entry.
  */
 export function normalizeThreadArtifacts(
   raw: unknown,
@@ -34,7 +39,9 @@ export function normalizeThreadArtifacts(
       }
     }
     if (!path) continue;
-    const key = `${agentId}\0${path}`;
+    const canonical = canonicalWorkspacePath(path, agentId);
+    if (!canonical) continue;
+    const key = `${agentId}\0${canonical}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(agentId ? { path, agent_id: agentId } : { path });
@@ -163,18 +170,40 @@ export interface HistoryMigrationStatus {
 export const CHAT_HISTORY_PAGE_SIZE = 25;
 
 export const octopThreadsApi = {
+  /**
+   * Regular chat history. Threads from the company-context AI writer live on
+   * their own channel and must not leak into the new-task sidebar.
+   */
   list: (agentId: string, limit = 50) =>
     request<OctopThread[]>(
-      `/agents/${encodeURIComponent(agentId)}/threads?limit=${limit}`,
+      `/agents/${encodeURIComponent(
+        agentId,
+      )}/threads?limit=${limit}&exclude_channel_type=company_context`,
     ),
 
-  create: (agentId: string, options?: { rebind?: boolean }) =>
-    request<{ thread_id: string; session_key: string }>(
+  /** History of the company-context AI writer only. */
+  listCompanyContext: (agentId: string, limit = 50) =>
+    request<OctopThread[]>(
+      `/agents/${encodeURIComponent(
+        agentId,
+      )}/threads?limit=${limit}&channel_type=company_context`,
+    ),
+
+  create: (
+    agentId: string,
+    options?: { rebind?: boolean; surface?: "company_context" },
+  ) => {
+    const params = new URLSearchParams();
+    if (options?.rebind === false) params.set("rebind", "false");
+    if (options?.surface) params.set("surface", options.surface);
+    const query = params.toString();
+    return request<{ thread_id: string; session_key: string }>(
       `/agents/${encodeURIComponent(agentId)}/threads${
-        options?.rebind === false ? "?rebind=false" : ""
+        query ? `?${query}` : ""
       }`,
       { method: "POST" },
-    ),
+    );
+  },
 
   historyMigrationStatus: (agentId: string) =>
     request<HistoryMigrationStatus>(

@@ -8,7 +8,7 @@ type Props = {
   includeCloud?: boolean;
 };
 
-/** All / Local / Shared, with an optional Cloud segment on Experts. */
+/** All / Mine / Shared, with an optional Cloud segment on Experts. */
 export function ResourceAudienceFilter({
   value,
   onChange,

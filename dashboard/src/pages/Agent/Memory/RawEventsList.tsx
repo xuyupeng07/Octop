@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { Input, Select, Space, Tag, Typography } from "antd";
+import { Select, Space, Tag, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
@@ -18,6 +18,7 @@ import {
   type ListRawEventsBody,
   type RawEventItem,
 } from "../../../api/modules/memoryDashboard";
+import SearchField from "../../../components/SearchField";
 import MemoryLayerView from "./shared/MemoryLayerView";
 import MemoryPipelineEmpty from "./shared/MemoryPipelineEmpty";
 import { useMemoryRequestGate } from "./shared/useMemoryRequestGate";
@@ -78,6 +79,7 @@ export default function RawEventsList({ agentId }: Props) {
   const [loading, setLoading] = useState(true);
   const [eventType, setEventType] = useState<string>("");
   const [query, setQuery] = useState<string>("");
+  const [queryInput, setQueryInput] = useState<string>("");
   const [selected, setSelected] = useState<RawEventItem | null>(null);
   const listGate = useMemoryRequestGate(
     JSON.stringify([agentId, page, eventType, query]),
@@ -135,12 +137,20 @@ export default function RawEventsList({ agentId }: Props) {
           label: t(o.labelKey, o.fallback),
         }))}
       />
-      <Input.Search
-        allowClear
+      <SearchField
+        clearable
         style={{ width: 220 }}
         placeholder={t("memory.raw.searchPlaceholder", "搜索素材内容")}
-        onSearch={(v) => {
-          setQuery(v);
+        value={queryInput}
+        onChange={(value) => {
+          setQueryInput(value);
+          if (!value) {
+            setQuery("");
+            setPage(1);
+          }
+        }}
+        onEnter={(value) => {
+          setQuery(value.trim());
           setPage(1);
         }}
       />

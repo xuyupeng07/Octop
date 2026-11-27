@@ -16,8 +16,6 @@ interface UseChatSessionActionsParams {
   setHasBrowserTool: (value: boolean) => void;
   deleteSession: (id: string) => Promise<boolean | null>;
   clearMessages: () => void;
-  resetNavForAgentSwitch: () => void;
-  markInitialNavDone: (agentId: string) => void;
 }
 
 export function useChatSessionActions({
@@ -31,8 +29,6 @@ export function useChatSessionActions({
   setHasBrowserTool,
   deleteSession,
   clearMessages,
-  resetNavForAgentSwitch,
-  markInitialNavDone,
 }: UseChatSessionActionsParams) {
   const navigate = useNavigate();
 
@@ -54,10 +50,8 @@ export function useChatSessionActions({
       setSelectedModel(null);
       setHasBrowserTool(false);
       if (agentId !== resolvedAgentId) {
-        resetNavForAgentSwitch();
         setActiveAgent(agentId);
       }
-      markInitialNavDone(agentId);
       navigate(`/chat/${agentId}`);
       chatStore.clearMessages(EMPTY_CHAT_SESSION_KEY);
       if (isMobile) setSidebarOpen(false);
@@ -70,8 +64,6 @@ export function useChatSessionActions({
       setSidebarOpen,
       setSelectedModel,
       setHasBrowserTool,
-      resetNavForAgentSwitch,
-      markInitialNavDone,
     ],
   );
 
@@ -95,41 +87,40 @@ export function useChatSessionActions({
     ],
   );
 
+  /**
+   * Switch to an expert and open its latest conversation with one navigation.
+   *
+   * Navigating to `/chat/:agent` first and patching the path once the thread
+   * lookup returned painted the blank new-task screen in between, so the page
+   * visibly jumped. Resolve the latest thread first, then navigate once (the
+   * new-task view when the expert has no conversation yet).
+   */
   const navigateToAgent = useCallback(
     (agentId: string) => {
       if (!agentId) return;
-      resetNavForAgentSwitch();
-      navigate(`/chat/${agentId}`, { replace: true });
       setActiveAgent(agentId);
-      // We land on the new-chat view, so only that session is stale here.
-      // Clearing the thread we are leaving would drop an in-flight turn.
+      // The new-chat draft belongs to the expert we are leaving, so only that
+      // session is stale here. Clearing the open thread would drop an in-flight
+      // turn.
       chatStore.clearMessages(EMPTY_CHAT_SESSION_KEY);
       if (isMobile) setSidebarOpen(false);
 
       void (async () => {
+        let target = `/chat/${agentId}`;
         try {
           const rows = await octopThreadsApi.list(agentId);
           const preferred = pickPreferredSession(rows.map(toSession));
           if (preferred) {
-            markInitialNavDone(agentId);
             void octopThreadsApi.rebind(agentId, preferred.id).catch(() => {});
-            navigate(`/chat/${agentId}/${preferred.id}`, { replace: true });
-          } else {
-            markInitialNavDone(agentId);
+            target = `/chat/${agentId}/${preferred.id}`;
           }
         } catch {
-          /* initialNav effect picks thread once sessions load */
+          /* fall back to the new-chat view when the lookup fails */
         }
+        navigate(target, { replace: true });
       })();
     },
-    [
-      setActiveAgent,
-      navigate,
-      isMobile,
-      setSidebarOpen,
-      resetNavForAgentSwitch,
-      markInitialNavDone,
-    ],
+    [setActiveAgent, navigate, isMobile, setSidebarOpen],
   );
 
   const handleDeleteSession = useCallback(

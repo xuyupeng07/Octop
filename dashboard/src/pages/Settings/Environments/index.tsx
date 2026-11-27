@@ -15,7 +15,7 @@ import {
   EnvRowCard,
   type Row,
 } from "./components";
-import { ListSkeleton } from "../../../components/Skeleton";
+import { Bone } from "../../../components/Skeleton/primitives";
 import styles from "./index.module.less";
 
 /* ------------------------------------------------------------------ */
@@ -240,7 +240,28 @@ function EnvironmentsPage() {
       {/* ---- Content ---- */}
       {loading ? (
         <div className={styles.tableCard}>
-          <ListSkeleton rows={5} />
+          <div className={styles.toolbar}>
+            <div className={styles.toolbarLeft}>
+              <Bone width={92} height={12} radius={4} />
+            </div>
+            <div className={styles.toolbarRight}>
+              <Bone width={88} height={28} radius={8} />
+              <Bone width={88} height={28} radius={8} />
+            </div>
+          </div>
+          <div className={styles.rowList}>
+            {[0, 1, 2, 3, 4].map((row) => (
+              <div key={row} className={styles.envRow}>
+                <Bone width={14} height={14} radius={3} />
+                <div className={styles.fieldsWrap}>
+                  <Bone height={40} radius={8} style={{ flex: "1 1 0" }} />
+                  <Bone height={40} radius={8} style={{ flex: "1 1 0" }} />
+                </div>
+                <Bone width={24} height={24} radius={6} />
+                <Bone width={24} height={24} radius={6} />
+              </div>
+            ))}
+          </div>
         </div>
       ) : error ? (
         <div className={styles.centerState}>

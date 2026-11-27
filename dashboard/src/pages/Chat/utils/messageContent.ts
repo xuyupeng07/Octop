@@ -1,5 +1,7 @@
 import type { ChatMessage, DecisionNotice } from "../hooks/useChat";
 import { isBrowserToolName, isWriteToolName } from "../constants";
+import { isDeliverablePath } from "../../../utils/artifactLinks";
+import { fileToolTargetPath } from "./turnFileChanges";
 
 const THINKING_TAG_RE = /<(?:think|thinking)>[\s\S]*?<\/(?:think|thinking)>/gi;
 const THINKING_OPEN_RE = /<(?:think|thinking)>/i;
@@ -227,7 +229,12 @@ export function turnUsedBrowserTool(split: AssistantTurnSplit): boolean {
 
 /** True when this message is a workspace file write/edit tool call. */
 function messageUsesFileTool(msg: ChatMessage): boolean {
-  return isWriteToolName(msg.toolData?.name);
+  if (!isWriteToolName(msg.toolData?.name)) return false;
+  const path = fileToolTargetPath(msg.toolData?.arguments);
+  // Args stream in as partial JSON: keep the card until the path is known.
+  // Harness state (``.octop/**``, persona files) is not a file change the user
+  // can open — the workspace API hides it for shared-expert viewers.
+  return !path || isDeliverablePath(path);
 }
 
 /** True when this assistant turn invoked a workspace file write/edit tool. */
@@ -235,7 +242,9 @@ export function turnUsedFileTool(split: AssistantTurnSplit): boolean {
   if ((split?.tools ?? []).some((msg) => messageUsesFileTool(msg))) {
     return true;
   }
-  return (split?.answerMessage?.editedFiles?.length ?? 0) > 0;
+  return (split?.answerMessage?.editedFiles ?? []).some((path) =>
+    isDeliverablePath(path),
+  );
 }
 
 /** Index of the most recent assistant turn that invoked a browser tool, or -1. */

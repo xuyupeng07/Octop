@@ -1,0 +1,117 @@
+/* Shared skeleton bones. Neutral by design: the placeholder must read as
+   "content is coming", never as a real control. Sizes come from the caller so
+   every page mirrors its real layout instead of using one generic shape. */
+
+.bone {
+  --sk-bone: var(--fn-bg-tertiary);
+  --sk-glint: color-mix(
+    in srgb,
+    var(--fn-bg-primary) 55%,
+    var(--fn-bg-tertiary)
+  );
+
+  position: relative;
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  overflow: hidden;
+  background: linear-gradient(
+    90deg,
+    var(--sk-bone) 25%,
+    var(--sk-glint) 37%,
+    var(--sk-bone) 63%
+  );
+  background-size: 400% 100%;
+  animation: skeletonShimmer 1.6s ease-in-out infinite;
+}
+
+:global(html[data-theme="dark"]) .bone {
+  --sk-bone: var(--fn-bg-tertiary);
+  --sk-glint: color-mix(in srgb, #ffffff 9%, var(--fn-bg-tertiary));
+}
+
+.circle {
+  border-radius: 50%;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 32px;
+  height: 48.5px;
+  flex: none;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+}
+
+.tabActive::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--fn-color-brand);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  box-sizing: border-box;
+  padding-top: 4px;
+  flex-wrap: wrap;
+}
+
+.toolbarRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 2px solid var(--fn-card-border-normal);
+  border-radius: var(--fn-radius-lg);
+  background: var(--fn-bg-primary);
+}
+
+.primaryBone {
+  border-radius: 8px;
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bone {
+    animation: none;
+    background: var(--sk-bone);
+  }
+}

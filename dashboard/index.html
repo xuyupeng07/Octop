@@ -26,10 +26,10 @@
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
-    <meta name="apple-mobile-web-app-title" content="品誉 AI" />
+    <meta name="apple-mobile-web-app-title" content="品誉 AI 专家团" />
     <!-- Web App Manifest -->
     <link rel="manifest" href="%BASE_URL%manifest.json" />
-    <title>品誉 AI</title>
+    <title>品誉 AI 专家团</title>
     <!--
       Resolve dashboard theme before first paint. Must stay a classic script:
       the splash CSS keys off html[data-theme], not prefers-color-scheme,
@@ -121,6 +121,13 @@
       replaces #root contents on mount, so this disappears automatically.
     -->
     <style>
+      /*
+       * First-paint boot splash. Self-contained on purpose: it paints before
+       * the React bundle exists, so it cannot import the app stylesheet.
+       *
+       * Same lockup and status copy as the desktop Early Window splash and
+       * docs/loading-prototype.html, without the launch progress rail.
+       */
       html,
       body {
         height: 100%;
@@ -132,76 +139,152 @@
         min-height: 100lvh;
       }
       #octop-boot {
+        --boot-lift: -2vh;
+        --boot-text: #351216;
+        --boot-muted: rgba(53, 18, 22, 0.58);
+        --boot-glow: rgba(231, 0, 19, 0.1);
+        --boot-grid: rgba(231, 0, 19, 0.04);
+
         /* fixed + inset: always viewport-centered before app CSS sets #root height */
         position: fixed;
         inset: 0;
         z-index: 2147483646;
         box-sizing: border-box;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        isolation: isolate;
+        margin: 0;
         padding: max(24px, env(safe-area-inset-top, 0px))
           max(24px, env(safe-area-inset-right, 0px))
           max(24px, env(safe-area-inset-bottom, 0px))
           max(24px, env(safe-area-inset-left, 0px));
-        margin: 0;
-        /* Same composition as the shell's own splash: a soft brand wash gives
-           the empty page a shape instead of a spinner floating in a void. */
         background: radial-gradient(
-            720px 380px at 50% -8%,
-            rgba(231, 0, 19, 0.11),
-            transparent 68%
+            56% 52% at 50% 42%,
+            var(--boot-glow),
+            transparent 72%
           ),
-          #f5f6f8;
+          radial-gradient(
+            34% 35% at 76% 20%,
+            rgba(231, 0, 19, 0.045),
+            transparent 72%
+          ),
+          linear-gradient(135deg, #f7eff1 0%, #f4e9eb 52%, #f8f0f1 100%);
+        color: var(--boot-text);
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
           "Noto Sans SC", sans-serif;
-        color: #4b5563;
         user-select: none;
         -webkit-user-select: none;
       }
       html[data-theme="dark"],
       html[data-theme="dark"] body {
-        background: #0e0e0e;
+        background: #0e080a;
       }
       html[data-theme="dark"] #octop-boot {
+        --boot-text: rgba(255, 255, 255, 0.94);
+        --boot-muted: rgba(255, 224, 226, 0.56);
+        --boot-glow: rgba(130, 21, 35, 0.3);
+        --boot-grid: rgba(240, 68, 82, 0.035);
         background: radial-gradient(
-            720px 380px at 50% -8%,
-            rgba(255, 90, 95, 0.1),
-            transparent 68%
+            56% 52% at 50% 42%,
+            var(--boot-glow),
+            transparent 72%
           ),
-          #0e0e0e;
-        color: rgba(255, 255, 255, 0.6);
+          radial-gradient(
+            34% 35% at 76% 20%,
+            rgba(240, 68, 82, 0.12),
+            transparent 72%
+          ),
+          linear-gradient(135deg, #10080a 0%, #1b0c10 52%, #0e080a 100%);
+      }
+      /* Faint blueprint grid behind the lockup. */
+      #octop-boot::before {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        content: "";
+        opacity: 0.055;
+        pointer-events: none;
+        background-image: linear-gradient(var(--boot-grid) 1px, transparent 1px),
+          linear-gradient(90deg, var(--boot-grid) 1px, transparent 1px);
+        background-size: 64px 64px;
+        mask-image: radial-gradient(
+          ellipse at center,
+          black 12%,
+          transparent 70%
+        );
+      }
+      /* Film grain: it hides banding in the large radial wash. */
+      #octop-boot::after {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        content: "";
+        opacity: 0.07;
+        pointer-events: none;
+        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
+        mix-blend-mode: soft-light;
       }
       .octop-boot-stack {
+        position: relative;
+        z-index: 1;
         display: flex;
+        width: min(620px, 84vw);
         flex-direction: column;
         align-items: center;
+        transform: translateY(var(--boot-lift));
         animation: octop-boot-in 420ms ease-out both;
+      }
+      .octop-boot-halo {
+        position: absolute;
+        top: -64px;
+        width: min(660px, 90vw);
+        height: 300px;
+        border-radius: 50%;
+        background: radial-gradient(
+            ellipse at center,
+            rgba(231, 0, 19, 0.09),
+            transparent 58%
+          ),
+          radial-gradient(
+            ellipse at center,
+            rgba(53, 18, 22, 0.045),
+            transparent 72%
+          );
+        filter: blur(16px);
+        opacity: 0.86;
+      }
+      html[data-theme="dark"] .octop-boot-halo {
+        background: radial-gradient(
+            ellipse at center,
+            rgba(240, 68, 82, 0.15),
+            transparent 58%
+          ),
+          radial-gradient(
+            ellipse at center,
+            rgba(255, 255, 255, 0.05),
+            transparent 72%
+          );
       }
       /* Horizontal lockup: dark wordmark on light, white on dark. */
       .octop-boot-logo {
+        position: relative;
+        z-index: 1;
         display: block;
-        height: 72px;
-        width: auto;
-        max-width: min(260px, 75vw);
+        width: min(500px, 76vw);
+        max-width: 100%;
+        height: auto;
         object-fit: contain;
+        filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.22));
       }
-      .octop-boot-logo-dark {
-        display: none;
-      }
-      html[data-theme="dark"] .octop-boot-logo-light {
-        display: none;
-      }
-      html[data-theme="dark"] .octop-boot-logo-dark {
-        display: block;
-      }
-      /* Arc + status: same composition as BrandLoading / shell splash. */
-      .octop-boot-status {
+      .octop-boot-loading {
+        position: relative;
+        z-index: 1;
         display: flex;
         align-items: center;
         gap: 12px;
-        margin: 24px 0 0;
+        margin: 48px 0 0;
+        color: var(--boot-muted);
         font-size: 16px;
         font-weight: 500;
         line-height: 1;
@@ -264,11 +347,23 @@
       @keyframes octop-boot-in {
         from {
           opacity: 0;
-          transform: translateY(6px);
+          transform: translateY(16px) scale(0.98);
         }
         to {
           opacity: 1;
-          transform: none;
+          transform: translateY(var(--boot-lift));
+        }
+      }
+      @media (max-width: 640px) {
+        #octop-boot {
+          --boot-lift: -1vh;
+        }
+        .octop-boot-halo {
+          top: -42px;
+          height: 190px;
+        }
+        .octop-boot-loading {
+          margin-top: 40px;
         }
       }
       @media (prefers-reduced-motion: reduce) {
@@ -365,43 +460,55 @@
     <div id="octop-chrome"></div>
     <div id="octop-stage">
       <div id="root">
-        <div id="octop-boot" role="status" aria-live="polite">
-          <div class="octop-boot-stack">
+        <div id="octop-boot">
+          <section class="octop-boot-stack">
+            <div class="octop-boot-halo" aria-hidden="true"></div>
+            <!-- One logo node: assign the theme-correct src before load so the
+                 other 170 KB wordmark never hits the network. -->
             <img
-              class="octop-boot-logo octop-boot-logo-light"
-              src="%BASE_URL%logo_horizontal_dark.png"
-              alt="品誉 AI"
-              height="72"
+              id="octop-boot-logo"
+              class="octop-boot-logo"
+              data-src-light="%BASE_URL%logo_horizontal_dark.png"
+              data-src-dark="%BASE_URL%logo_horizontal_white.png"
+              alt="品誉 AI 专家团"
+              fetchpriority="high"
+              decoding="async"
             />
-            <img
-              class="octop-boot-logo octop-boot-logo-dark"
-              src="%BASE_URL%logo_horizontal_white.png"
-              alt="品誉 AI"
-              height="72"
-            />
-            <p class="octop-boot-status">
+            <script>
+              (function () {
+                var logo = document.getElementById("octop-boot-logo");
+                if (!logo) return;
+                var dark =
+                  document.documentElement.getAttribute("data-theme") ===
+                  "dark";
+                logo.src = logo.getAttribute(
+                  dark ? "data-src-dark" : "data-src-light",
+                );
+              })();
+            </script>
+            <div class="octop-boot-loading" role="status" aria-live="polite">
               <span class="octop-boot-spinner" aria-hidden="true">
                 <span class="octop-boot-spinner-track"></span>
                 <span class="octop-boot-spinner-ring"></span>
               </span>
-              <span id="octop-boot-text">Opening…</span>
-            </p>
-          </div>
+              <span id="octop-boot-text">加载中</span>
+            </div>
+          </section>
         </div>
       </div>
     </div>
     <script>
       (function () {
-        var el = document.getElementById("octop-boot-text");
-        if (!el) return;
+        var textEl = document.getElementById("octop-boot-text");
+        if (!textEl) return;
+        var zh = false;
         try {
-          var lang = (
-            navigator.language ||
-            navigator.userLanguage ||
-            ""
-          ).toLowerCase();
-          if (lang.indexOf("zh") === 0) el.textContent = "正在打开…";
+          zh =
+            ((navigator.language || navigator.userLanguage || "") + "")
+              .toLowerCase()
+              .indexOf("zh") === 0;
         } catch (e) {}
+        if (!zh) textEl.textContent = "Loading";
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

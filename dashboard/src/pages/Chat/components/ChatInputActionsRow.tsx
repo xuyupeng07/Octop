@@ -27,7 +27,6 @@ import {
   ChevronRight,
   Route,
   Info,
-  Search,
 } from "lucide-react";
 import { Tooltip, Popover } from "antd";
 import cx from "classnames";
@@ -37,7 +36,7 @@ import {
   type AcpSessionMode,
 } from "../../../api/modules/acp";
 import { acpSessionModeText } from "../../../api/modules/acp";
-import type { ResolvedModel } from "../../../api/types";
+import type { ResolvedModel, TokenUsage } from "../../../api/types";
 import type { KnowledgeBase } from "../../../api/modules/knowledgeBases";
 import type { SkillSpec } from "../../Agent/Skills/useSkills";
 import type { ChatAgentOption } from "./ExpertAgentAvatar";
@@ -47,6 +46,7 @@ import {
   modelOptionValue,
 } from "../../../utils/modelOptions";
 import { customProviderLogo, getProviderLogo } from "../../../assets/providers";
+import SearchField from "../../../components/SearchField";
 import ContextWindowRing from "./ContextWindowRing";
 import SkillPickerPopover from "./SkillPickerPopover";
 import ExpertPickerPopover from "./ExpertPickerPopover";
@@ -154,7 +154,7 @@ interface ChatInputActionsRowProps {
   threadId?: string | null;
   contextUsedTokens?: number | null;
   contextMaxTokens?: number;
-  decisionSaved?: number;
+  sessionUsage?: TokenUsage | null;
   availableModels?: ResolvedModel[];
   selectedModel?: string | null;
   defaultModel?: string | null;
@@ -185,8 +185,12 @@ interface ChatInputActionsRowProps {
   onKnowledgeBaseIdsChange?: (ids: string[]) => void;
   availableSkills?: SkillSpec[];
   onInsertSkillCommand?: (slug: string) => void;
+  /** Skill slugs already pinned as composer chips (not yet in the text). */
+  composerSkillSlugs?: string[];
   availableExperts?: ChatAgentOption[];
-  onInsertExpertMention?: (agent: ChatAgentOption) => void;
+  onSelectExpert?: (agent: ChatAgentOption) => void;
+  /** Experts already pinned as composer chips (not yet in the text). */
+  composerExperts?: ChatAgentOption[];
   availableSubagents?: AgentSubagentSummary[];
   onInsertSubagentMention?: (subagent: AgentSubagentSummary) => void;
   slashPickerGroups: SlashMenuGroup<SlashMenuItem>[] | null;
@@ -196,6 +200,11 @@ interface ChatInputActionsRowProps {
   managed?: boolean;
   onFileSelect: () => void;
   onFolderSelect: () => void;
+  /**
+   * Embedded panels pin the upload action next to the mic instead of hiding it
+   * in the compact plus menu.
+   */
+  showUploadButton?: boolean;
   onNewChat: () => void;
   onPolish: () => void;
   onToggleVoice: () => void;
@@ -226,7 +235,7 @@ export default function ChatInputActionsRow({
   agentId,
   threadId,
   contextUsedTokens = null,
-  decisionSaved = 0,
+  sessionUsage = null,
   contextMaxTokens = 128_000,
   availableModels,
   selectedModel,
@@ -250,8 +259,10 @@ export default function ChatInputActionsRow({
   onKnowledgeBaseIdsChange,
   availableSkills,
   onInsertSkillCommand,
+  composerSkillSlugs,
   availableExperts,
-  onInsertExpertMention,
+  onSelectExpert,
+  composerExperts,
   availableSubagents,
   onInsertSubagentMention,
   slashPickerGroups,
@@ -260,6 +271,7 @@ export default function ChatInputActionsRow({
   managed = false,
   onFileSelect,
   onFolderSelect,
+  showUploadButton = false,
   onNewChat,
   onPolish,
   onToggleVoice,
@@ -384,7 +396,7 @@ export default function ChatInputActionsRow({
   const showExpertPicker = Boolean(
     allowWriteTools &&
       availableExperts &&
-      onInsertExpertMention &&
+      onSelectExpert &&
       availableExperts.length > 0,
   );
   const showSubagentPicker = Boolean(
@@ -393,7 +405,20 @@ export default function ChatInputActionsRow({
       onInsertSubagentMention &&
       availableSubagents.length > 0,
   );
-  const mentionedExperts = mentionedExpertIds(text, availableExperts ?? []);
+  const chipExpertIds = useMemo(
+    () => (composerExperts ?? []).map((expert) => expert.agent_id),
+    [composerExperts],
+  );
+  const mentionedExperts = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...chipExpertIds,
+          ...mentionedExpertIds(text, availableExperts ?? []),
+        ]),
+      ),
+    [chipExpertIds, text, availableExperts],
+  );
   const mentionedSubagents = mentionedSubagentSlugs(
     text,
     availableSubagents ?? [],
@@ -407,7 +432,16 @@ export default function ChatInputActionsRow({
       })),
     [availableSkills, skillDisplayName],
   );
-  const activeSkillSlugs = parseSkillSlugsInText(text, skillTokenRefs);
+  const activeSkillSlugs = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...(composerSkillSlugs ?? []),
+          ...parseSkillSlugsInText(text, skillTokenRefs),
+        ]),
+      ),
+    [composerSkillSlugs, text, skillTokenRefs],
+  );
   const showManagedModes =
     managed && (sessionModes?.length ?? 0) > 0 && Boolean(onSessionModeChange);
   const showModePicker =
@@ -460,7 +494,7 @@ export default function ChatInputActionsRow({
   };
 
   const handleExpertSelect = (agent: ChatAgentOption) => {
-    onInsertExpertMention?.(agent);
+    onSelectExpert?.(agent);
     closePlusMenu();
   };
 
@@ -624,17 +658,11 @@ export default function ChatInputActionsRow({
       {!reasoningMenu && (
         <div className={styles.modelMenuColumn}>
           <div className={styles.skillPickerSearch}>
-            <input
-              type="search"
-              className={styles.skillPickerSearchInput}
-              placeholder={t("chat.modelPickerSearch", "Search models")}
+            <SearchField
+              size="sm"
               value={modelQuery}
-              onChange={(event) => setModelQuery(event.target.value)}
-            />
-            <Search
-              size={15}
-              className={styles.skillPickerSearchIcon}
-              aria-hidden
+              onChange={setModelQuery}
+              placeholder={t("chat.modelPickerSearch", "Search models")}
             />
           </div>
           <div className={styles.modelMenu}>
@@ -761,18 +789,8 @@ export default function ChatInputActionsRow({
           activeIndex={-1}
           disabled={isStreaming || disabled}
           variant="popover"
-          itemsGridClassName={styles.slashMenuGrid}
-          itemClassName={styles.slashPickerItem}
-          activeClassName=""
-          categoryClassName={styles.slashMenuCategory}
-          labelClassName={styles.skillPickerText}
-          nameClassName={styles.skillPickerName}
-          cmdClassName={styles.skillPickerDesc}
           iconWrapClassName={(tone) =>
-            cx(
-              styles.shortcutPickerIcon,
-              SHORTCUT_ICON_TONE_CLASS[tone] ?? styles.shortcutPickerIconBlue,
-            )
+            SHORTCUT_ICON_TONE_CLASS[tone] ?? styles.shortcutPickerIconBlue
           }
           onSelect={(command) => {
             setShortcutOpen(false);
@@ -966,7 +984,7 @@ export default function ChatInputActionsRow({
           </span>
         </button>
       )}
-      {useCompactControls && (
+      {useCompactControls && !showUploadButton && (
         <button
           type="button"
           className={cx(
@@ -1095,6 +1113,29 @@ export default function ChatInputActionsRow({
         </span>
       </button>
     </div>
+  );
+
+  const uploadAction = (
+    <Popover
+      trigger="click"
+      placement="topLeft"
+      open={uploadOpen}
+      onOpenChange={setUploadOpen}
+      overlayClassName={styles.skillPickerPopover}
+      content={renderUploadMenu(() => setUploadOpen(false))}
+    >
+      <Tooltip title={t("upload.tooltip", "Upload")} mouseEnterDelay={0.4}>
+        <button
+          className={styles.secondaryBtn}
+          type="button"
+          disabled={uploading}
+          aria-label={t("upload.tooltip", "Upload")}
+          aria-haspopup="menu"
+        >
+          {showUploadButton ? <FileUp size={16} /> : <Paperclip size={16} />}
+        </button>
+      </Tooltip>
+    </Popover>
   );
 
   const renderPickerBody = (key: CompactPickerKey) => {
@@ -1354,31 +1395,7 @@ export default function ChatInputActionsRow({
             </Tooltip>
           </Popover>
         )}
-        {!useCompactControls && (
-          <Popover
-            trigger="click"
-            placement="topLeft"
-            open={uploadOpen}
-            onOpenChange={setUploadOpen}
-            overlayClassName={styles.skillPickerPopover}
-            content={renderUploadMenu(() => setUploadOpen(false))}
-          >
-            <Tooltip
-              title={t("upload.tooltip", "Upload")}
-              mouseEnterDelay={0.4}
-            >
-              <button
-                className={styles.secondaryBtn}
-                type="button"
-                disabled={uploading}
-                aria-label={t("upload.tooltip", "Upload")}
-                aria-haspopup="menu"
-              >
-                <Paperclip size={16} />
-              </button>
-            </Tooltip>
-          </Popover>
-        )}
+        {!useCompactControls && !showUploadButton && uploadAction}
       </>
     );
   };
@@ -1408,9 +1425,10 @@ export default function ChatInputActionsRow({
             threadId={threadId}
             selectedConnectors={selectedConnectors}
             isMobile={isMobile}
-            decisionSaved={decisionSaved}
+            sessionUsage={sessionUsage}
           />
         )}
+        {showUploadButton ? uploadAction : null}
         {/* Desktop: dedicated newChatBtn; mobile: replace polish with new-chat */}
         {useCompactControls ? (
           <Tooltip title={t("chatWelcome.newChat")} mouseEnterDelay={0.4}>

@@ -118,7 +118,7 @@ async def test_managed_turn_attaches_experts_and_stores_the_note() -> None:
     assert isinstance(configurable, dict)
     specs = configurable["acp_mcp_servers"]
     assert isinstance(specs, dict)
-    assert set(specs) == {"octop-agents", "octop-files"}
+    assert set(specs) == {"octop-agents", "octop-files", "octop-company-context"}
     assert specs["octop-agents"]["transport"] == "http"
     assert "/api/internal/mcp/agents?token=" in specs["octop-agents"]["url"]
     note = configurable["acp_prompt_note"]

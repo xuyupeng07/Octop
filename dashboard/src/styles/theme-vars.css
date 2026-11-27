@@ -27,7 +27,7 @@ html[data-theme="light"] {
   --fn-bg-warning-light: #fffbeb;
   --fn-bg-info-light: #eff6ff;
   --fn-bg-glass: rgba(255, 255, 255, 0.8);
-  --fn-bg-sidebar: #ffffff;
+  --fn-bg-sidebar: #f7f8fa;
   --fn-bg-base: #ffffff;
   --fn-bg-page: #f5f6f8;
   --fn-bg-quaternary: rgba(0, 0, 0, 0.03);
@@ -156,9 +156,9 @@ html[data-theme="light"] {
 
   /* ---- Sidebar ---- */
   --fn-sidebar-width: 240px;
-  --fn-sidebar-bg: #ffffff;
-  --fn-sidebar-border: #ebebeb;
-  --fn-sidebar-item-hover: #f5f5f5;
+  --fn-sidebar-bg: #f7f8fa;
+  --fn-sidebar-border: #e9eaee;
+  --fn-sidebar-item-hover: rgba(15, 23, 42, 0.05);
   --fn-sidebar-item-active-bg: #fde3e4;
   --fn-sidebar-item-active: rgba(231, 0, 19, 0.08);
   --fn-sidebar-item-active-text: #e70013;
@@ -173,6 +173,9 @@ html[data-theme="light"] {
   --fn-chat-chrome-height: 58px;
   /* Shared divider for title-bar horizontals and panel verticals */
   --fn-chat-divider: var(--fn-border-primary);
+  /* Vertical rail width — every RailEdgeControl divider draws this exact
+     width, so the nav, dock and side panels stay consistent. */
+  --fn-rail-line-width: 2px;
   --fn-chat-chrome-divider-inset: 8px;
   --fn-chat-dock-divider-inset-left: 4px;
 
@@ -211,7 +214,7 @@ html[data-theme="dark"] {
   --fn-bg-warning-light: rgba(245, 158, 11, 0.08);
   --fn-bg-info-light: rgba(59, 130, 246, 0.08);
   --fn-bg-glass: rgba(14, 14, 14, 0.8);
-  --fn-bg-sidebar: #141414;
+  --fn-bg-sidebar: #1a1a1a;
   --fn-bg-base: #141414;
   --fn-bg-page: #0e0e0e;
   --fn-bg-quaternary: rgba(255, 255, 255, 0.04);
@@ -337,9 +340,9 @@ html[data-theme="dark"] {
 
   /* ---- Sidebar ---- */
   --fn-sidebar-width: 240px;
-  --fn-sidebar-bg: #141414;
-  --fn-sidebar-border: rgba(255, 255, 255, 0.06);
-  --fn-sidebar-item-hover: rgba(255, 255, 255, 0.05);
+  --fn-sidebar-bg: #1a1a1a;
+  --fn-sidebar-border: rgba(255, 255, 255, 0.07);
+  --fn-sidebar-item-hover: rgba(255, 255, 255, 0.06);
   --fn-sidebar-item-active-bg: rgba(231, 0, 19, 0.14);
   --fn-sidebar-item-active: rgba(231, 0, 19, 0.14);
   --fn-sidebar-item-active-text: #ff5a5f;
@@ -351,6 +354,7 @@ html[data-theme="dark"] {
   --fn-header-blur: 0px;
   --fn-chat-chrome-height: 58px;
   --fn-chat-divider: var(--fn-border-primary);
+  --fn-rail-line-width: 2px;
   --fn-chat-chrome-divider-inset: 8px;
   --fn-chat-dock-divider-inset-left: 4px;
 

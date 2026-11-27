@@ -1,0 +1,121 @@
+.field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--fn-text-tertiary);
+  pointer-events: none;
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 12px 0 34px;
+  border: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.06));
+  border-radius: 10px;
+  background: var(--fn-bg-elevated, #fff);
+  color: var(--fn-text-primary);
+  font-size: 13px;
+  outline: none;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+
+  &::placeholder {
+    color: var(--fn-text-tertiary);
+  }
+
+  &:focus {
+    border-color: color-mix(
+      in srgb,
+      var(--fn-color-brand) 40%,
+      var(--fn-border-secondary)
+    );
+    box-shadow: 0 0 0 2px
+      color-mix(in srgb, var(--fn-color-brand) 12%, transparent);
+  }
+
+  /* The component renders its own clear button. */
+  &::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
+.inputClearable {
+  padding-right: 32px;
+}
+
+.inputTrailing {
+  padding-right: 34px;
+}
+
+.fieldCompact {
+  .icon {
+    left: 8px;
+  }
+
+  .input {
+    height: 30px;
+    padding-left: 28px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+
+  .inputClearable {
+    padding-right: 28px;
+  }
+
+  .inputTrailing {
+    padding-right: 30px;
+  }
+
+  .clear {
+    right: 6px;
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.trailing {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  color: var(--fn-text-tertiary);
+  pointer-events: none;
+}
+
+.clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--fn-fill-quaternary, rgba(0, 0, 0, 0.06));
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--fn-text-secondary);
+    background: var(--fn-fill-secondary, rgba(0, 0, 0, 0.1));
+  }
+}

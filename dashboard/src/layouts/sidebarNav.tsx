@@ -1,52 +1,33 @@
 import type { ReactNode } from "react";
 import {
   Monitor,
-  MessageSquareText,
-  Timer,
+  MessageSquarePlus,
   SlidersHorizontal,
-  Waypoints,
-  Link2,
-  Database,
   Cpu,
   Users as UsersIcon,
   Activity,
   Share2,
   Cloudy,
-  Sparkles,
   Puzzle,
-  Package,
   HardDrive,
-  GraduationCap,
+  Boxes,
+  Building2,
   Shield,
-  PanelsTopLeft,
 } from "lucide-react";
 import type { OctopUser } from "../api/modules/auth";
-import { CLOUD_COLLAB_UI_ENABLED, MBTI_UI_ENABLED } from "../config/features";
+import { CLOUD_COLLAB_UI_ENABLED } from "../config/features";
 import { navAllowed, userCan } from "../utils/permissions";
 
 export const EXPANDED_WIDTH = 220;
 export const COLLAPSED_WIDTH = 56;
+/** Per-device expanded nav width, next to `octop:sidebar:collapsed`. */
+export const NAV_WIDTH_KEY = "octop:sidebar:width";
+/** Drag-resizable bounds for the desktop nav rail (expanded state). */
+export const NAV_WIDTH_MIN = 200;
+export const NAV_WIDTH_MAX = 420;
 
 const iconSize = 16;
 const iconStroke = 1.8;
-
-const PERSONALIZATION_NAV_TABS = (
-  [
-    { key: "skills", path: "/personalization/skills" },
-    { key: "subagents", path: "/personalization/subagents" },
-    { key: "tools", path: "/personalization/tools" },
-    { key: "agent_plugins", path: "/personalization/plugins" },
-    { key: "mbti", path: "/personalization/mbti" },
-    { key: "memory", path: "/personalization/memory" },
-  ] as const
-).filter((tab) => MBTI_UI_ENABLED || tab.key !== "mbti");
-
-function personalizationNavPath(user: OctopUser | null): string {
-  for (const tab of PERSONALIZATION_NAV_TABS) {
-    if (userCan(user, tab.key)) return tab.path;
-  }
-  return PERSONALIZATION_NAV_TABS[0].path;
-}
 
 export interface NavItem {
   key: string;
@@ -73,6 +54,8 @@ export interface NavSection {
  */
 export const SIDEBAR_NAV_KEYS = [
   "chat",
+  "company-context",
+  "resources",
   "experts",
   "tasks",
   "token-usage",
@@ -82,7 +65,6 @@ export const SIDEBAR_NAV_KEYS = [
   "skill-packages",
   "knowledge-bases",
   "bridge",
-  "workbench",
   "remote-desktop",
   "acp",
   "admin-users",
@@ -92,6 +74,23 @@ export const SIDEBAR_NAV_KEYS = [
   "admin-plugins",
   "admin-security",
   "admin-advanced",
+] as const;
+
+/**
+ * Keys without their own sidebar entry: 专家 / 技能包 / 知识库 / 自动化 / 连接器 now
+ * live behind the single `resources` button (see `ResourceHub`). They stay in
+ * {@link SIDEBAR_NAV_KEYS} so saved layouts still validate and a user's custom
+ * groups survive the merge; they are never rendered or offered in the editor.
+ */
+export const RETIRED_NAV_KEYS = [
+  "experts",
+  "connectors",
+  "skill-packages",
+  "knowledge-bases",
+  "tasks",
+  "workbench",
+  "personalization",
+  "channels",
 ] as const;
 
 export const BUILTIN_NAV_GROUP_IDS = ["settings", "control", "admin"] as const;
@@ -158,75 +157,41 @@ export function isGroupedNavKey(key: string): boolean {
 
 export function buildNavSections(
   user: OctopUser | null,
-  opts?: { mobileEnabled?: boolean },
+  opts?: {
+    mobileEnabled?: boolean;
+    /** Host capability; a disabled surface keeps no nav entry. */
+    remoteDesktopEnabled?: boolean;
+    /** Host capability; a disabled surface keeps no nav entry. */
+    agentCollabEnabled?: boolean;
+  },
 ): NavSection[] {
   const topItems: NavItem[] = [
     {
       key: "chat",
       path: "/chat",
-      icon: <MessageSquareText size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.chat",
+      icon: <MessageSquarePlus size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.newTask",
     },
   ];
   if (navAllowed(user, "experts")) {
     topItems.push({
-      key: "experts",
-      path: "/experts",
-      icon: <GraduationCap size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.experts",
+      key: "company-context",
+      path: "/company-context",
+      icon: <Building2 size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.companyContext",
     });
   }
-  if (navAllowed(user, "tasks")) {
+  if (navAllowed(user, "resources")) {
     topItems.push({
-      key: "tasks",
-      path: "/tasks",
-      icon: <Timer size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.tasks",
+      key: "resources",
+      path: "/experts",
+      icon: <Boxes size={iconSize} strokeWidth={iconStroke} />,
+      labelKey: "nav.resources",
     });
   }
   const sections: NavSection[] = [{ items: topItems }];
 
   const settingsItems: NavItem[] = [];
-  if (navAllowed(user, "personalization")) {
-    settingsItems.push({
-      key: "personalization",
-      path: personalizationNavPath(user),
-      icon: <Sparkles size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.personalization",
-    });
-  }
-  if (navAllowed(user, "channels")) {
-    settingsItems.push({
-      key: "channels",
-      path: "/personalization/channels",
-      icon: <Waypoints size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.channels",
-    });
-  }
-  if (navAllowed(user, "connectors")) {
-    settingsItems.push({
-      key: "connectors",
-      path: "/connectors",
-      icon: <Link2 size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.connectors",
-    });
-  }
-  if (navAllowed(user, "skill-packages")) {
-    settingsItems.push({
-      key: "skill-packages",
-      path: "/skill-packages",
-      icon: <Package size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.skillPackages",
-    });
-  }
-  if (navAllowed(user, "knowledge-bases")) {
-    settingsItems.push({
-      key: "knowledge-bases",
-      path: "/knowledge-bases",
-      icon: <Database size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.knowledgeBases",
-    });
-  }
   if (CLOUD_COLLAB_UI_ENABLED && navAllowed(user, "bridge")) {
     settingsItems.push({
       key: "bridge",
@@ -244,18 +209,12 @@ export function buildNavSections(
   }
 
   const controlItems: NavItem[] = [];
-  if (navAllowed(user, "workbench")) {
-    controlItems.push({
-      key: "workbench",
-      path: "/workbench",
-      icon: <PanelsTopLeft size={iconSize} strokeWidth={iconStroke} />,
-      labelKey: "nav.workbench",
-    });
-  }
-  // Server desktop + phone share one nav entry; phone tab also needs host capability.
+  // The desktop hub also hosts the Remote Phone tab; the entry is only offered
+  // when the host enables the hub itself.
   if (
-    userCan(user, "desktop") ||
-    (opts?.mobileEnabled && userCan(user, "mobile"))
+    opts?.remoteDesktopEnabled &&
+    (userCan(user, "desktop") ||
+      (opts.mobileEnabled && userCan(user, "mobile")))
   ) {
     controlItems.push({
       key: "remote-desktop",
@@ -265,7 +224,7 @@ export function buildNavSections(
     });
   }
   // ACP: no module key this round — admin role only.
-  if (navAllowed(user, "acp")) {
+  if (opts?.agentCollabEnabled && navAllowed(user, "acp")) {
     controlItems.push({
       key: "acp",
       path: "/acp",

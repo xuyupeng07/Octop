@@ -235,12 +235,6 @@
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-
-/* Keep the rail invisible until the list is hovered. */
-.nodeList:hover {
-  scrollbar-color: var(--fn-text-quaternary) transparent;
 }
 
 .nodeList::-webkit-scrollbar {
@@ -254,10 +248,6 @@
 .nodeList::-webkit-scrollbar-thumb {
   background: transparent;
   border-radius: 2px;
-}
-
-.nodeList:hover::-webkit-scrollbar-thumb {
-  background: var(--fn-text-quaternary);
 }
 
 .nodeItem,
@@ -512,13 +502,8 @@
   /* 同上：避免纵向滚动条压住表格最后一列 */
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
   border: 1px solid var(--fn-border-primary);
   border-radius: var(--sc-radius);
-}
-
-.tableWrap:hover {
-  scrollbar-color: var(--fn-text-quaternary) transparent;
 }
 
 .rowActive td {
@@ -538,11 +523,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
   border-top: 1px solid var(--fn-border-primary);
 }
 
-/* 滚动条默认隐形，鼠标进入该区域时才显形（对齐 macOS overlay 手感） */
 .detail::-webkit-scrollbar,
 .tableWrap::-webkit-scrollbar {
   width: 5px;
@@ -558,20 +541,6 @@
 .tableWrap::-webkit-scrollbar-thumb {
   background: transparent;
   border-radius: 999px;
-}
-
-.detail:hover::-webkit-scrollbar-thumb,
-.tableWrap:hover::-webkit-scrollbar-thumb {
-  background: var(--fn-text-quaternary);
-}
-
-.detail:hover::-webkit-scrollbar-thumb:hover,
-.tableWrap:hover::-webkit-scrollbar-thumb:hover {
-  background: var(--fn-text-tertiary);
-}
-
-.detail:hover {
-  scrollbar-color: var(--fn-text-quaternary) transparent;
 }
 
 .detailHeader {

@@ -51,7 +51,7 @@ import {
   formatCompactCount,
   formatExactCount,
   usageCountDisplay,
-} from "./formatUsageCount";
+} from "../../../utils/formatCount";
 import styles from "./index.module.less";
 
 interface UsageUserOption {

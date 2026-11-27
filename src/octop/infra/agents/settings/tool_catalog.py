@@ -6,6 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from octop.infra.agents.settings.memory_switch import AGENT_MEMORY_ENABLED
+
 # Tools that must remain available; ignored if present in ``tools_disabled``.
 CRITICAL_TOOLS: frozenset[str] = frozenset(
     {
@@ -64,12 +66,18 @@ MANAGED_CRON_TOOLS: tuple[str, ...] = (
 )
 MANAGED_KNOWLEDGE_TOOLS: tuple[str, ...] = ("search_knowledge",)
 MANAGED_AGENT_TOOLS: tuple[str, ...] = ("agent_list", "ask_agent")
+MANAGED_COMPANY_CONTEXT_TOOLS: tuple[str, ...] = (
+    "company_context_read",
+    "company_context_write",
+    "company_context_delete",
+)
 MANAGED_BUILTIN_TOOLS: frozenset[str] = frozenset(
     MANAGED_FILE_TOOLS
     + MANAGED_MEMORY_TOOLS
     + MANAGED_CRON_TOOLS
     + MANAGED_KNOWLEDGE_TOOLS
     + MANAGED_AGENT_TOOLS
+    + MANAGED_COMPANY_CONTEXT_TOOLS
 )
 
 
@@ -123,6 +131,9 @@ BUILTIN_TOOL_CATALOG: tuple[BuiltinToolEntry, ...] = (
     BuiltinToolEntry("mobile_handoff_to_user", "mobile"),
     BuiltinToolEntry("agent_list", "teams"),
     BuiltinToolEntry("ask_agent", "teams"),
+    BuiltinToolEntry("company_context_read", "company"),
+    BuiltinToolEntry("company_context_write", "company"),
+    BuiltinToolEntry("company_context_delete", "company"),
 )
 
 
@@ -237,6 +248,8 @@ def builtin_tool_available(
     if name in _MOBILE_TOOLS:
         return mobile_enabled
     if name in _MEMORY_TOOLS:
+        if not AGENT_MEMORY_ENABLED:
+            return False
         mem = agent_cfg.get("memory")
         if isinstance(mem, dict) and isinstance(mem.get("memory_enabled"), bool):
             return bool(mem["memory_enabled"])

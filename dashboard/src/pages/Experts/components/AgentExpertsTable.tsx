@@ -36,7 +36,10 @@ import { request } from "../../../api/request";
 import type { OctopAgent } from "../../../context/AgentContext";
 import { useAgent } from "../../../context/AgentContext";
 import { useIsMobile } from "../../../hooks/useIsMobile";
-import { MBTI_UI_ENABLED } from "../../../config/features";
+import {
+  AGENT_MEMORY_UI_ENABLED,
+  MBTI_UI_ENABLED,
+} from "../../../config/features";
 import MbtiPersonaTag from "../../../components/MbtiPersonaTag";
 import BackendFlag from "./BackendFlag";
 import MbtiCatalogDrawer from "./MbtiCatalogDrawer";
@@ -559,19 +562,24 @@ export default function AgentExpertsTable({
                 />
               </>
             )}
-            {!canManage && isSharedExpertViewer(row, user) && (
-              <Tooltip title={t("memory.title", "记忆")} mouseEnterDelay={0.5}>
-                <button
-                  type="button"
-                  className={styles.tableMemoryBtn}
-                  onClick={() => setMemoryCatalogAgentId(row.agent_id)}
-                  aria-label={t("experts.memoryBtn", "记忆")}
+            {AGENT_MEMORY_UI_ENABLED &&
+              !canManage &&
+              isSharedExpertViewer(row, user) && (
+                <Tooltip
+                  title={t("memory.title", "记忆")}
+                  mouseEnterDelay={0.5}
                 >
-                  <Notebook size={13} />
-                  {t("experts.memoryBtn", "记忆")}
-                </button>
-              </Tooltip>
-            )}
+                  <button
+                    type="button"
+                    className={styles.tableMemoryBtn}
+                    onClick={() => setMemoryCatalogAgentId(row.agent_id)}
+                    aria-label={t("experts.memoryBtn", "记忆")}
+                  >
+                    <Notebook size={13} />
+                    {t("experts.memoryBtn", "记忆")}
+                  </button>
+                </Tooltip>
+              )}
             {chatReady ? (
               <button
                 type="button"
@@ -649,11 +657,13 @@ export default function AgentExpertsTable({
         open={channelCatalogAgentId !== null}
         onClose={() => setChannelCatalogAgentId(null)}
       />
-      <MemoryCatalogDrawer
-        agentId={memoryCatalogAgentId ?? ""}
-        open={memoryCatalogAgentId !== null}
-        onClose={() => setMemoryCatalogAgentId(null)}
-      />
+      {AGENT_MEMORY_UI_ENABLED ? (
+        <MemoryCatalogDrawer
+          agentId={memoryCatalogAgentId ?? ""}
+          open={memoryCatalogAgentId !== null}
+          onClose={() => setMemoryCatalogAgentId(null)}
+        />
+      ) : null}
       <SubagentCatalogDrawer
         agentId={subagentCatalogAgentId ?? ""}
         agentState={

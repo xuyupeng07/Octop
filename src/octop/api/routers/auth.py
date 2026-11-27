@@ -30,6 +30,7 @@ def _user_json(user: Any, *, locale: str | None = None) -> dict[str, Any]:
         "username": user.username,
         "role": user.role,
         "display_name": user.display_name,
+        "phone": getattr(user, "phone", None),
         "locale": loc,
         "permissions": effective_permissions(user),
     }
@@ -256,6 +257,11 @@ async def change_password(
 
 class UpdateMeBody(BaseModel):
     display_name: str | None = None
+    phone: str | None = Field(
+        default=None,
+        max_length=32,
+        description="Mobile phone number; empty or null clears it.",
+    )
     locale: str | None = None
     avatar_icon: str | None = Field(default=None, max_length=32)
 
@@ -266,7 +272,7 @@ async def update_me(
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
-    """Update the current user's display name and/or locale.
+    """Update the current user's display name, phone, and/or locale.
 
     Use ``model_dump(exclude_unset=True)`` so an explicitly-provided ``null``
     (e.g. ``{"display_name": null}``) clears the field, while an omitted field
@@ -275,6 +281,8 @@ async def update_me(
     provided = body.model_dump(exclude_unset=True)
     if "display_name" in provided:
         await server.user_manager.set_display_name(user.username, body.display_name)
+    if "phone" in provided:
+        await server.user_manager.set_phone(user.username, body.phone)
     if "locale" in provided:
         await server.user_manager.set_locale(user.username, body.locale)
     if "avatar_icon" in provided:

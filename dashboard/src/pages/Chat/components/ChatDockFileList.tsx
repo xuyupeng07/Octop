@@ -7,6 +7,7 @@ import { requestBlob } from "../../../api/request";
 import { isNotFoundApiError } from "../../../utils/apiError";
 import { saveBlobAsFile } from "../../../utils/saveBlobAsFile";
 import { fileTreeIcon } from "../../../utils/fileTreeIcon";
+import SmoothCollapse from "../../../components/SmoothCollapse";
 import {
   buildDockPathTree,
   collectDockFolderPaths,
@@ -153,7 +154,7 @@ function TreeNodes({
                 expanded={open}
                 onToggle={() => toggle(node.path)}
               />
-              {open ? (
+              <SmoothCollapse open={open}>
                 <TreeNodes
                   nodes={node.children}
                   depth={depth + 1}
@@ -167,7 +168,7 @@ function TreeNodes({
                   agentNameById={agentNameById}
                   showAgentLabels={showAgentLabels}
                 />
-              ) : null}
+              </SmoothCollapse>
             </div>
           );
         }

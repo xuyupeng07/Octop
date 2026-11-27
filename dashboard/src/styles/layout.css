@@ -560,9 +560,11 @@ html[data-theme="dark"] .octop-ant-tooltip-inner {
   background-color: var(--fn-bg-elevated) !important;
 }
 
-/* Popover */
+/* Popover — panels inside the popover paint `--fn-bg-elevated`. Keep the shell
+   on the same token so the default 12px inner padding does not read as a
+   second, bluish container (antd `colorBgElevated` is #1a1c28 in dark mode). */
 html[data-theme="dark"] .ant-popover-inner,
-html[data-theme="dark"] .octop-ant-popover-inner {
+html[data-theme="dark"] .octop-popover-inner {
   background-color: var(--fn-bg-elevated) !important;
 }
 
@@ -740,25 +742,109 @@ html[data-theme="dark"] .octop-ant-switch-checked {
   box-shadow: 0 0 0 1.5px var(--fn-sidebar-bg);
 }
 
-/* ---- Scrollbar ---- */
+/* ---- Scrollbar ----
+   The fading thumb painted by utils/scrollIndicator.ts is the only visible
+   scrollbar. Native bars are suppressed outright — zero width and no gutter —
+   so a container that starts (or stops) overflowing never changes its content
+   box width. A classic bar would otherwise squeeze every row and push trailing
+   text (timestamps, actions) sideways the moment the list grows.
+   `!important` also overrides the legacy per-panel `::-webkit-scrollbar` /
+   `scrollbar-width` widths that predate the overlay indicator. */
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--fn-text-quaternary);
-  border-radius: var(--fn-radius-full);
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--fn-text-tertiary);
+  width: 0 !important;
+  height: 0 !important;
 }
 
-html[data-theme="dark"] ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+* {
+  scrollbar-width: none !important;
 }
-html[data-theme="dark"] ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.18);
+
+.octop-scroll-indicator {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout style paint;
+}
+
+.octop-scroll-indicator__thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  background: var(--fn-text-quaternary);
+  border-radius: var(--fn-radius-full);
+  opacity: 0;
+  transition: opacity 480ms ease-out;
+  will-change: transform, opacity;
+}
+
+.octop-scroll-indicator__thumb--visible {
+  opacity: 1;
+  transition-duration: 90ms;
+}
+
+html[data-theme="dark"] .octop-scroll-indicator__thumb {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .octop-scroll-indicator__thumb {
+    transition: none;
+  }
+}
+
+/* ---- Monaco scrollbars ----
+   Monaco paints its own DOM scrollbars instead of native ones, so the global
+   overlay indicator above cannot replace them.  Keep them visually identical to
+   that overlay: 5px, rounded, transparent track, no shadows/arrows.  The width
+   is set in CodeEditor.tsx (verticalScrollbarSize/horizontalScrollbarSize). */
+.monaco-editor .monaco-scrollable-element > .scrollbar {
+  background: transparent !important;
+}
+
+.monaco-editor .monaco-scrollable-element > .scrollbar > .slider {
+  background: var(--fn-text-quaternary) !important;
+  border-radius: var(--fn-radius-full) !important;
+  transition:
+    background-color 120ms ease-out,
+    opacity 480ms ease-out;
+}
+
+.monaco-editor .monaco-scrollable-element > .scrollbar > .slider:hover,
+.monaco-editor .monaco-scrollable-element > .scrollbar > .slider.active {
+  background: var(--fn-text-tertiary) !important;
+}
+
+html[data-theme="dark"]
+  .monaco-editor
+  .monaco-scrollable-element
+  > .scrollbar
+  > .slider {
+  background: rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-theme="dark"]
+  .monaco-editor
+  .monaco-scrollable-element
+  > .scrollbar
+  > .slider:hover,
+html[data-theme="dark"]
+  .monaco-editor
+  .monaco-scrollable-element
+  > .scrollbar
+  > .slider.active {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+
+/* Monaco's inset shadows belong to the VS Code look, not this app's overlay. */
+.monaco-editor .monaco-scrollable-element > .shadow {
+  display: none !important;
+}
+
+/* No arrow buttons: the sidebar indicator is a plain draggable thumb. */
+.monaco-editor .monaco-scrollable-element > .scrollbar > .scra {
+  display: none !important;
 }

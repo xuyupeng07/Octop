@@ -24,6 +24,7 @@ import ChannelCatalogDrawer from "./ChannelCatalogDrawer";
 import MemoryCatalogDrawer from "./MemoryCatalogDrawer";
 import { teamsApi } from "../../../api/modules/teams";
 import { request } from "../../../api/request";
+import { AGENT_MEMORY_UI_ENABLED } from "../../../config/features";
 import type { OctopAgent } from "../../../context/AgentContext";
 import { useAgent } from "../../../context/AgentContext";
 import { useCurrentUser } from "../../../hooks/useCurrentUser";
@@ -275,7 +276,7 @@ export const TeamCard = memo(function TeamCard({
               <ExpertIcon
                 iconUrl={teamPortraitUrl(agent.icon_url)}
                 iconName={TEAM_ICON_NAME}
-                size={40}
+                size={52}
               />
             </div>
           </SharedAvatarMark>
@@ -459,12 +460,16 @@ export const TeamCard = memo(function TeamCard({
           <Dropdown
             menu={{
               items: [
-                {
-                  key: "memory",
-                  icon: <Notebook size={14} />,
-                  label: t("experts.teams.memoryBtn"),
-                  onClick: () => setMemoryCatalogOpen(true),
-                },
+                ...(AGENT_MEMORY_UI_ENABLED
+                  ? [
+                      {
+                        key: "memory",
+                        icon: <Notebook size={14} />,
+                        label: t("experts.teams.memoryBtn"),
+                        onClick: () => setMemoryCatalogOpen(true),
+                      },
+                    ]
+                  : []),
                 {
                   key: "channels",
                   icon: <Waypoints size={14} />,
@@ -524,12 +529,14 @@ export const TeamCard = memo(function TeamCard({
         open={channelCatalogOpen}
         onClose={() => setChannelCatalogOpen(false)}
       />
-      <MemoryCatalogDrawer
-        agentId={agent.agent_id}
-        open={memoryCatalogOpen}
-        onClose={() => setMemoryCatalogOpen(false)}
-        title={t("experts.teams.memoryTitle")}
-      />
+      {AGENT_MEMORY_UI_ENABLED ? (
+        <MemoryCatalogDrawer
+          agentId={agent.agent_id}
+          open={memoryCatalogOpen}
+          onClose={() => setMemoryCatalogOpen(false)}
+          title={t("experts.teams.memoryTitle")}
+        />
+      ) : null}
     </>
   );
 });

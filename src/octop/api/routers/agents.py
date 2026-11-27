@@ -29,6 +29,7 @@ from octop.infra.agents.experts.avatar import (
 )
 from octop.infra.agents.settings.compaction import COMPACTION_CONFIG_KEY, compaction_for_api
 from octop.infra.agents.settings.profile import (
+    greeting_from_row,
     id_list_from_row,
     parse_config_json,
     parse_id_list_json,
@@ -65,6 +66,7 @@ class AgentCreateBody(AgentRuntimeFields):
     icon_name: str | None = None
     icon_url: str | None = None
     welcome_message: str | None = None
+    greeting: str | None = None
     skill_package_ids: list[str] | None = None
     knowledge_base_ids: list[str] | None = None
     mcp_servers: list[str] | None = None
@@ -93,6 +95,7 @@ class AgentPatchBody(AgentRuntimeFields):
     icon_name: str | None = None
     icon_url: str | None = None
     welcome_message: str | None = None
+    greeting: str | None = None
     skill_package_ids: list[str] | None = None
     knowledge_base_ids: list[str] | None = None
     mcp_servers: list[str] | None = None
@@ -243,6 +246,7 @@ def _row_dict(
         "mcp_servers": _viewer_mcp_servers(row, viewer_user_id=viewer_user_id, server=server),
         "published_expert_id": row.published_expert_id,
         "welcome_message": welcome_from_row(row),
+        "greeting": greeting_from_row(row),
         "is_shared": bool(int(getattr(row, "is_shared", 0) or 0)),
         "is_owner": _same_user_id(row.user_id, viewer_user_id),
         "owner_username": owner_username,
@@ -396,6 +400,7 @@ async def create_agent(
         icon_url=body.icon_url,
         skill_package_ids=body.skill_package_ids,
         welcome_message=body.welcome_message,
+        greeting=body.greeting,
         knowledge_base_ids=knowledge_ids,
         mcp_servers=mcp_servers,
     )
@@ -490,6 +495,7 @@ async def patch_agent(
             "visibility",
             "group_ids",
             "welcome_message",
+            "greeting",
             "skill_package_ids",
             "knowledge_base_ids",
             "mcp_servers",
@@ -499,6 +505,8 @@ async def patch_agent(
         updates["config_json"] = json.dumps(body.config)
     if body.welcome_message is not None:
         updates["welcome_message"] = body.welcome_message
+    if body.greeting is not None:
+        updates["greeting"] = body.greeting
     if updates:
         row = await server.app_runtime.agent_registry.update(agent_id, **updates)
     if body.skill_package_ids is not None:

@@ -1,240 +1,30 @@
-/* Admin usage — conversation audit (list + detail drawer). */
-
-.page {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-/* --- KPI summary --------------------------------------------------------- */
-
-.summaryCard {
-  position: relative;
-  overflow: hidden;
-  padding: 4px 20px;
-  border: 1px solid var(--fn-border-secondary);
-  border-radius: 14px;
-  background: radial-gradient(
-      120% 180% at 100% -30%,
-      var(--fn-color-brand-glow, rgba(231, 0, 19, 0.08)),
-      transparent 60%
-    ),
-    linear-gradient(180deg, var(--fn-bg-elevated), var(--fn-bg-secondary));
-  box-shadow: var(--fn-shadow-xs);
-}
-
-.kpiGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.kpi {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  min-width: 0;
-  padding: 16px 4px;
-}
-
-.kpi + .kpi {
-  padding-left: 20px;
-  border-left: 1px dashed var(--fn-border-primary);
-}
-
-.kpiIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  color: var(--fn-color-brand);
-  background: var(--fn-color-brand-bg);
-  border: 1px solid var(--fn-color-brand-border);
-}
-
-.kpiBody {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.kpiLabel {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--fn-text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.kpiValue {
-  font-size: 24px;
-  font-weight: 650;
-  line-height: 1.15;
-  color: var(--fn-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.kpiSub {
-  font-size: 12px;
-  color: var(--fn-text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* Admin usage — conversation audit (list + detail drawer).
+   List chrome (toolbar, table, avatars) reuses the admin users page styles. */
 
 /* --- Filter toolbar ------------------------------------------------------ */
 
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--fn-border-secondary);
-  border-radius: 12px;
-  background: var(--fn-bg-toolbar, var(--fn-bg-secondary));
-}
-
-.filterLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-right: 2px;
-  font-size: 12px;
-  color: var(--fn-text-tertiary);
-  white-space: nowrap;
-}
-
 .rangePicker {
-  width: 238px;
+  width: 248px;
 }
 
 .filterSelect {
-  width: 146px;
+  width: 132px;
 }
 
 .filterChannel {
-  width: 128px;
+  width: 112px;
 }
 
-.keyword {
-  width: 216px;
-  margin-left: auto;
-}
-
-/* --- Table card ---------------------------------------------------------- */
-
-.tableCard {
-  padding: 14px 16px 8px;
-  border: 1px solid var(--fn-border-secondary);
-  border-radius: 14px;
-  background: var(--fn-bg-elevated);
-  box-shadow: var(--fn-shadow-xs);
-}
-
-.tableHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 2px 4px 12px;
-}
-
-.tableTitleRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.tableTitle {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--fn-text-primary);
-}
-
-.countPill {
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  color: var(--fn-text-secondary);
-  background: var(--fn-bg-secondary);
-  border: 1px solid var(--fn-border-secondary);
-  white-space: nowrap;
-}
-
-.tableHint {
-  font-size: 11px;
-  color: var(--fn-text-tertiary);
-}
-
-.table {
-  :global(.octop-table-thead > tr > th),
-  :global(.ant-table-thead > tr > th) {
-    padding: 12px 12px;
-  }
-
-  :global(.octop-table-tbody > tr > td),
-  :global(.ant-table-tbody > tr > td) {
-    padding: 13px 12px;
-    vertical-align: middle;
-  }
-}
-
-.clickableRow {
-  cursor: pointer;
+.searchSlot {
+  width: 224px;
+  flex: 0 1 224px;
+  min-width: 0;
 }
 
 /* --- Table cells --------------------------------------------------------- */
 
-.identityCell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.identityText {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.identityName {
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--fn-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.identitySub {
-  font-size: 11px;
-  color: var(--fn-text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.expertCell {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.expertName {
-  font-size: 13px;
-  color: var(--fn-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.clickableRow {
+  cursor: pointer;
 }
 
 .titleCell {
@@ -251,15 +41,6 @@
   min-width: 0;
 }
 
-.titleText {
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--fn-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .previewText {
   flex: 1;
   min-width: 0;
@@ -270,43 +51,15 @@
   white-space: nowrap;
 }
 
-.metric {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  font-variant-numeric: tabular-nums;
-  text-align: left;
-}
-
-.metricMain {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--fn-text-primary);
-}
-
-.metricSub {
-  font-size: 11px;
-  color: var(--fn-text-tertiary);
-  white-space: nowrap;
-}
-
-.timeCell {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+.channelTag {
+  margin-inline-end: 0;
+  flex: 0 0 auto;
 }
 
 .timeMain {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--fn-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.timeSub {
-  font-size: 11px;
-  color: var(--fn-text-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -699,31 +452,6 @@
   gap: 10px;
 }
 
-.msgAvatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-}
-
-.msgAvatar_user {
-  color: color-mix(in srgb, #2563eb 72%, var(--fn-text-primary));
-  background: color-mix(in srgb, #2563eb 10%, var(--fn-bg-elevated));
-}
-
-.msgAvatar_assistant {
-  color: color-mix(in srgb, #059669 72%, var(--fn-text-primary));
-  background: color-mix(in srgb, #059669 10%, var(--fn-bg-elevated));
-}
-
-.msgAvatar_tool {
-  color: var(--fn-text-tertiary);
-  background: var(--fn-bg-secondary);
-}
-
 .msgBody {
   display: flex;
   flex: 1;
@@ -793,74 +521,6 @@
   background: var(--fn-bg-secondary);
 }
 
-.msg_tool .msgContent {
-  font-size: 12px;
-}
-
-.collapse {
-  margin-top: 2px;
-  background: transparent;
-}
-
-.collapseLabel {
-  font-size: 12px;
-  color: var(--fn-text-tertiary);
-}
-
-.pre {
-  margin: 0;
-  max-height: 260px;
-  overflow: auto;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--fn-bg-code);
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 12px;
-}
-
-.toolUseRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 6px 8px;
-  border: 1px solid var(--fn-border-secondary);
-  border-radius: 8px;
-  background: var(--fn-bg-secondary);
-  font-size: 12px;
-}
-
-.toolIcon {
-  display: inline-flex;
-  color: var(--fn-text-tertiary);
-}
-
-.toolName {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fn-text-secondary);
-  white-space: nowrap;
-}
-
-.toolCode {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--fn-text-tertiary);
-  font-family: var(--fn-font-mono, monospace);
-  font-size: 11.5px;
-}
-
-.toolTip {
-  margin: 0;
-  max-width: 520px;
-  white-space: pre-wrap;
-  font-size: 11px;
-}
-
 .attachmentRow {
   display: flex;
   flex-wrap: wrap;
@@ -879,78 +539,18 @@
 /* --- Responsive ---------------------------------------------------------- */
 
 @media (max-width: 1200px) {
-  .kpiGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .kpi + .kpi {
-    padding-left: 0;
-    border-left: none;
-  }
-
-  .kpi:nth-child(even) {
-    padding-left: 20px;
-    border-left: 1px dashed var(--fn-border-primary);
-  }
-
   .detailKpis {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 767px) {
-  .summaryCard {
-    padding: 6px 12px;
-  }
-
-  .kpiGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .kpi {
-    padding: 12px 2px;
-    gap: 10px;
-  }
-
-  .kpi:nth-child(even) {
-    padding-left: 12px;
-  }
-
-  .kpiValue {
-    font-size: 20px;
-  }
-
-  .kpiIcon {
-    width: 30px;
-    height: 30px;
-  }
-
-  .toolbar {
-    padding: 10px;
-  }
-
   .rangePicker,
   .filterSelect,
   .filterChannel,
-  .keyword {
+  .searchSlot {
     width: 100%;
-    margin-left: 0;
-  }
-
-  .filterLabel {
-    width: 100%;
-  }
-
-  .tableCard {
-    padding: 12px 10px 6px;
-  }
-
-  .tableHeader {
-    padding-bottom: 8px;
-  }
-
-  .tableHint {
-    display: none;
+    flex-basis: 100%;
   }
 
   .detailHero {

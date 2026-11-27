@@ -38,6 +38,11 @@ interface AgentSelectorProps {
   /** Tools / plugins / MBTI pages do not list managed experts. */
   hideManaged?: boolean;
   /**
+   * Include experts shared by other users. Chat-like surfaces (AI writer)
+   * must let the viewer pick any expert they can chat with, not only owned ones.
+   */
+  includeShared?: boolean;
+  /**
    * 受控模式：只改这个面板自己的专家，不写入全局当前 Agent。
    * 传入 onChange 即生效。
    */
@@ -153,7 +158,7 @@ function moreItemLabel(agent: OctopAgent, disconnectedLabel: string) {
     <span className={styles.optionRow}>
       <AgentIcon
         agent={agent}
-        size={14}
+        size={20}
         className={styles.optionIcon}
         style={{ color: accent }}
       />
@@ -180,6 +185,7 @@ export default function AgentSelector({
   showLabel = true,
   showTeams = false,
   hideManaged = false,
+  includeShared = false,
   value,
   onChange,
 }: AgentSelectorProps) {
@@ -191,13 +197,12 @@ export default function AgentSelector({
     if (onChange) onChange(id);
     else setActiveAgent(id);
   };
-  const soloSelectable = useMemo(
-    () =>
-      ownedSoloExperts(agents).filter(
-        (agent) => !hideManaged || agent.kind !== "managed",
-      ),
-    [agents, hideManaged],
-  );
+  const soloSelectable = useMemo(() => {
+    const visible = includeShared
+      ? agents.filter((agent) => !isTeamAgent(agent))
+      : ownedSoloExperts(agents);
+    return visible.filter((agent) => !hideManaged || agent.kind !== "managed");
+  }, [agents, hideManaged, includeShared]);
   const allTeams = useMemo(() => ownedTeamAgents(agents), [agents]);
   const teamSelectable = useMemo(
     () => (showTeams ? allTeams : []),
@@ -459,8 +464,8 @@ export default function AgentSelector({
                 <div className={styles.optionRowMulti}>
                   <AgentIcon
                     agent={agent}
-                    size={14}
-                    className={styles.optionIcon}
+                    size={32}
+                    className={styles.optionIconLg}
                     style={{ color: accent }}
                   />
                   <div className={styles.optionMeta}>
@@ -500,7 +505,7 @@ function selectOption(agent: OctopAgent, disconnectedLabel: string) {
       <span className={styles.optionRow}>
         <AgentIcon
           agent={agent}
-          size={14}
+          size={20}
           className={styles.optionIcon}
           style={{ color: accent }}
         />

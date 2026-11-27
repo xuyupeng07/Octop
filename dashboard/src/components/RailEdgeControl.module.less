@@ -24,7 +24,6 @@
 
   &:hover {
     .line {
-      width: 2px;
       background: var(--fn-color-brand);
       opacity: 0.22;
     }
@@ -71,14 +70,10 @@
   left: -6px;
 }
 
-/* Divider only: the fold control lives in the rail header, not on this line. */
+/* Divider only: the fold control lives in the rail header, not on this line.
+   Keep both hover bands so the line still lights up from either side. */
 .edgeLineOnly {
   pointer-events: none;
-
-  &::before,
-  &::after {
-    display: none;
-  }
 }
 
 .line {
@@ -86,12 +81,13 @@
   top: 0;
   bottom: 0;
   left: 50%;
-  width: 1px;
+  /* One width for every vertical rail (nav, dock, side panels). Hover only
+     recolors it, so two dividers never read as different thicknesses. */
+  width: var(--fn-rail-line-width, 2px);
   transform: translateX(-50%);
   background: var(--fn-chat-divider, var(--fn-border-primary));
   opacity: 0.45;
   transition:
-    width 0.15s ease,
     background 0.15s ease,
     opacity 0.15s ease;
   pointer-events: none;
@@ -101,53 +97,40 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  z-index: 1;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 48px;
+  width: 18px;
+  height: 44px;
   padding: 0;
-  border: 1px solid
-    color-mix(in srgb, var(--fn-color-brand) 34%, var(--fn-border-secondary));
-  border-radius: 10px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--fn-color-brand) 4%, var(--fn-bg-elevated)),
-    var(--fn-bg-elevated)
-  );
-  color: var(--fn-color-brand);
-  box-shadow:
-    0 1px 2px color-mix(in srgb, var(--fn-text-primary) 6%, transparent),
-    0 3px 10px color-mix(in srgb, var(--fn-color-brand) 14%, transparent);
+  border: 1px solid var(--fn-border-secondary);
+  border-radius: 8px;
+  background: var(--fn-bg-elevated, var(--fn-bg-secondary));
+  color: var(--fn-text-secondary);
+  box-shadow: 0 1px 4px
+    color-mix(in srgb, var(--fn-text-primary) 8%, transparent);
   cursor: pointer;
   transform: translate(-50%, -50%);
-  opacity: 0.9;
+  opacity: 1;
   pointer-events: auto;
   transition:
-    opacity 0.15s ease,
     color 0.15s ease,
     border-color 0.15s ease,
     background 0.15s ease,
     box-shadow 0.15s ease;
 
   &:hover {
-    border-color: var(--fn-color-brand);
-    background: linear-gradient(
-      180deg,
-      var(--fn-color-brand),
-      var(--fn-color-brand-hover)
-    );
-    color: #fff;
-    box-shadow: 0 6px 18px
-      color-mix(in srgb, var(--fn-color-brand) 38%, transparent);
-    opacity: 1;
+    border-color: var(--fn-border-primary);
+    background: var(--fn-bg-secondary);
+    color: var(--fn-text-primary);
+    box-shadow: 0 2px 8px
+      color-mix(in srgb, var(--fn-text-primary) 10%, transparent);
   }
 
   &:focus-visible {
     outline: 2px solid var(--fn-color-brand);
     outline-offset: 2px;
-    opacity: 1;
   }
 }
 
@@ -164,17 +147,39 @@
   transform: translate(3px, -50%);
 }
 
-/* Upper stretch of the divider: drag to resize. Stops above the toggle. */
+/* One icon rotated 180° keeps the chevron flip continuous instead of swapping
+   nodes (which would pop). */
+.chevron {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chevronFlipped {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}
+
+/* Full divider: drag to resize. The centered toggle sits above the grip. */
 .resizeGrip {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: calc(50% - 28px);
+  bottom: 0;
   z-index: 2;
   pointer-events: auto;
   cursor: col-resize;
   touch-action: none;
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand);
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
 }
 
 /* Keep the resize hit on the outer side of the line, same as the hover strip. */

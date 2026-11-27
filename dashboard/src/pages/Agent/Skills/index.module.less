@@ -1,3 +1,5 @@
+@import "../../../styles/cardHover.mixin.less";
+
 /**
  * Skills page — two-tab layout: Installed skills + SkillHub marketplace.
  *
@@ -501,32 +503,13 @@
 
 // Shared card chrome for installed + SkillHub marketplace grids.
 #skills-card-shell() {
-  background: var(--fn-bg-primary);
-  border: 1px solid var(--fn-card-border-normal);
-  border-radius: var(--fn-radius-lg);
-  box-shadow: var(--fn-card-shadow-normal);
+  #octop-card-shell();
   cursor: pointer;
   overflow: hidden;
   outline: none;
-  transition:
-    transform 0.25s ease,
-    box-shadow 0.25s ease,
-    border-color 0.25s ease;
 
   &:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
-    border-color: color-mix(
-      in srgb,
-      var(--fn-color-brand) 22%,
-      var(--fn-card-border-normal)
-    );
-
-    @media (max-width: 767px) {
-      transform: none;
-      box-shadow: var(--fn-card-shadow-normal);
-      border-color: var(--fn-card-border-normal);
-    }
+    #octop-card-hover();
   }
 
   &:focus-visible {
@@ -549,6 +532,10 @@
   padding: 16px;
   gap: 8px;
   #skills-card-shell();
+}
+
+.skillCardSelected {
+  #octop-card-selected();
 }
 
 .cardBody {
@@ -583,11 +570,6 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: transform 0.2s ease;
-
-  .skillCard:hover & {
-    transform: scale(1.08);
-  }
 }
 
 .packageIconImage {

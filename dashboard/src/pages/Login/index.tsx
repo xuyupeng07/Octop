@@ -552,7 +552,7 @@ export default function LoginPage() {
           ? publicUrl("logo_horizontal_white.png")
           : publicUrl("logo_horizontal_dark.png")
       }
-      alt="品誉 AI"
+      alt="品誉 AI 专家团"
       style={{
         height: 48,
         width: "auto",

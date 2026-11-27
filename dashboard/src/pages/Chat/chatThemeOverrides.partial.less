@@ -62,7 +62,7 @@
   min-width: 248px;
   height: 100%;
   border-radius: 0;
-  background: var(--fn-bg-elevated, #fff);
+  background: var(--fn-bg-sidebar, var(--fn-bg-elevated, #fff));
   box-shadow: none;
   border: none;
   border-right: none;
@@ -92,7 +92,7 @@
 
 .sessionList {
   /* No right padding — .sessionItems is the scrollport and must reach the rail edge. */
-  padding: 22px 0 10px 12px;
+  padding: 22px 0 4px 12px;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -127,17 +127,28 @@
   background: transparent;
 
   .sessionList {
-    padding: 4px 6px 10px;
+    /* Left inset only: search and rows add their own 12px right margin, so
+       both columns sit 12px inside the rail like the nav rows above them. */
+    padding: 4px 0 10px 12px;
   }
+}
+
+/* SessionList rendered as the minimal records pane (non-chat routes). */
+.sessionListEmbedded {
+  padding: 4px 0 4px 12px;
 }
 
 .minimalAgentNav {
   gap: 0;
-  overflow-y: auto;
+  overflow: hidden;
   padding-top: 2px;
+  padding-bottom: 0;
 
+  /* Search stays outside the scrollport: nothing can ever render above it. */
   .sessionSearchWrap {
-    margin: 0 4px 8px;
+    flex-shrink: 0;
+    margin: 0;
+    padding: 6px 4px 8px;
   }
 
   .sessionScopeRow {
@@ -151,11 +162,15 @@
       margin: 0;
     }
   }
+}
 
-  .sessionSearchInput {
-    height: 30px;
-    border-radius: 8px;
-  }
+/* Only the sections below the search scroll. */
+.minimalNavScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 0;
 }
 
 .minimalAgentSection {
@@ -170,6 +185,7 @@
   min-height: 30px;
   padding-left: 8px;
   border-radius: 6px;
+  cursor: pointer;
   transition: background var(--fn-transition-fast);
 
   &:hover {
@@ -457,7 +473,7 @@
   padding: 0 10px;
   border: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.08));
   border-radius: 8px;
-  background: var(--fn-bg-secondary, rgba(0, 0, 0, 0.04));
+  background: var(--fn-bg-elevated, #fff);
   color: var(--fn-text-secondary);
   font-size: 12px;
   line-height: 1;
@@ -517,45 +533,6 @@
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
-.sessionSearchIcon {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--fn-text-tertiary);
-  pointer-events: none;
-}
-
-.sessionSearchInput {
-  width: 100%;
-  box-sizing: border-box;
-  height: 36px;
-  padding: 0 12px 0 34px;
-  border: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.06));
-  border-radius: 10px;
-  background: var(--fn-bg-elevated, #fff);
-  color: var(--fn-text-primary);
-  font-size: 13px;
-  outline: none;
-  transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
-
-  &::placeholder {
-    color: var(--fn-text-tertiary);
-  }
-
-  &:focus {
-    border-color: color-mix(
-      in srgb,
-      var(--fn-color-brand) 40%,
-      var(--fn-border-secondary)
-    );
-    box-shadow: 0 0 0 2px
-      color-mix(in srgb, var(--fn-color-brand) 12%, transparent);
-  }
-}
-
 .sessionHeader {
   padding: 0 0 12px;
   align-items: flex-start;
@@ -610,7 +587,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 /* Keep rows inset; width:auto so 100% children do not overflow the right margin. */
@@ -842,16 +819,6 @@
   }
 }
 
-.runUsageBar {
-  position: relative;
-  z-index: 1;
-  max-width: 960px;
-  width: calc(100% - 2 * var(--chat-column-pad-x, 32px));
-  margin: 8px auto;
-  font-size: 12px;
-  box-sizing: border-box;
-}
-
 .inputWrapper {
   max-width: 960px;
   min-width: 280px;
@@ -926,12 +893,6 @@
   box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
 }
 
-.aiDisclaimer {
-  max-width: 960px;
-  margin: 8px auto 0;
-  width: calc(100% - 2 * var(--chat-column-pad-x, 32px));
-}
-
 .messageImages,
 .messageFiles {
   gap: 10px;
@@ -945,14 +906,6 @@
 @media (max-width: 767px) {
   .chatTopbar {
     display: none;
-  }
-
-  .runUsageBar {
-    width: calc(100% - 24px);
-  }
-
-  .aiDisclaimer {
-    width: calc(100% - 24px);
   }
 
   .messageBubble {
@@ -975,11 +928,7 @@
   /* Minimum font size uplift: 10px → 12px on mobile */
   .msgTime,
   .msgUsage,
-  .runUsageBar,
-  .aiDisclaimer,
   .shortcutCmd,
-  .slashMenuCmd,
-  .slashMenuHint,
   .inlineToolSectionLabel {
     font-size: 13px;
   }

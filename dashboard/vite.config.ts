@@ -79,7 +79,10 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         maxParallelFileOps: 3,
         output: {
-          entryFileNames: "assets/index.[hash].js",
+          // Keep the app shell distinguishable from lazy route chunks (Vite
+          // otherwise names both ``index.[hash].js``). The SW precache below
+          // only lists ``app.*.js`` so route chunks stay demand-loaded.
+          entryFileNames: "assets/app.[hash].js",
           chunkFileNames: "assets/[name].[hash].js",
           assetFileNames: "assets/[name].[hash].[ext]",
           manualChunks(id) {
@@ -183,10 +186,21 @@ export default defineConfig(({ mode }) => {
           // Precache hashed entry + vendor chunks. Do NOT precache index.html:
           // Cache-First on the shell pins a stale HTML that points at deleted
           // hashes after deploy (white screen until a hard refresh).
+          // Precache the shell + vendor + styles/fonts only. Lazy route
+          // chunks are content-hashed and served by the ``static-chunks``
+          // runtime CacheFirst route on first visit; precaching them made the
+          // first install/update download every page (9.7 MiB).
           globPatterns: [
-            "assets/index.*.js",
-            "assets/vendor-*.js",
-            "assets/*.{css,woff2}",
+            "assets/app.*.js",
+            // Shell-critical vendor only; markdown/xterm chunks are fetched
+            // on first use and then served by ``static-chunks``.
+            "assets/vendor-react.*.js",
+            "assets/vendor-antd.*.js",
+            "assets/vendor-utils.*.js",
+            "assets/vendor-icons.*.js",
+            // CSS/woff2 are runtime-cached by ``static-chunks``/``fonts`` on
+            // the first online load; precaching every route stylesheet/font
+            // added ~2 MiB to every SW install/update.
           ],
           // vendor-antd (incl. the ColorPicker color engine) exceeds the
           // 2 MiB workbox default; raise the precache limit so it stays

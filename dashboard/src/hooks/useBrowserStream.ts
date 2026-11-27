@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { getAuthToken } from "../api/request";
+import { BROWSER_HOME_URL } from "../config/browser";
 import { resolveWsUrl } from "../utils/desktopWsUrl";
 import { normalizeUrl } from "../utils/normalizeUrl";
 import {
@@ -123,6 +124,8 @@ export function useBrowserStream() {
           width,
           height,
           reuse_session: true,
+          // Only used when the reused session's tab is still blank.
+          home_url: BROWSER_HOME_URL,
         };
         if (options.sessionId) {
           startMsg.session_id = options.sessionId;
@@ -240,10 +243,13 @@ export function useBrowserStream() {
     [sendEvent],
   );
 
-  /** Open a new blank tab. */
-  const newTab = useCallback(() => {
-    sendEvent({ type: "tab_new" });
-  }, [sendEvent]);
+  /** Open a new tab on the home page (never a black blank tab). */
+  const newTab = useCallback(
+    (url: string = BROWSER_HOME_URL) => {
+      sendEvent({ type: "tab_new", url: normalizeUrl(url) });
+    },
+    [sendEvent],
+  );
 
   /** Stop the remote browser. */
   const stop = useCallback(() => {

@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
@@ -233,19 +233,28 @@ async def list_threads(
     agent_id: str,
     limit: int = 50,
     as_user: int | None = None,
+    channel_type: str | None = None,
+    exclude_channel_type: str | None = None,
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> list[dict[str, Any]]:
     """List conversation threads for an agent, including which thread is active for this user.
 
-    ``turn_active`` is true while a turn is still streaming; ``awaiting_user``
-    is true when the thread is paused on a HITL approval or question.
+    ``channel_type`` isolates one surface (e.g. ``company_context`` for the AI
+    writer panel); ``exclude_channel_type`` keeps that surface out of the
+    regular chat history. ``turn_active`` is true while a turn is still
+    streaming; ``awaiting_user`` is true when the thread is paused on a HITL
+    approval or question.
     """
     require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     thread_registry = server.app_runtime.gateway.thread_registry
     effective_uid = as_user if as_user is not None else user.id
     rows = thread_registry.list_visible_threads(
-        agent_id=agent_id, user_id=effective_uid, limit=limit
+        agent_id=agent_id,
+        user_id=effective_uid,
+        limit=limit,
+        channel_type=channel_type,
+        exclude_channel_type=exclude_channel_type,
     )
     bound = thread_registry.get_bound_thread_id(
         ThreadRegistry.dashboard_key(agent_id=agent_id, user_id=effective_uid)
@@ -381,6 +390,7 @@ async def create_thread(
     agent_id: str,
     as_user: int | None = None,
     rebind: bool = True,
+    surface: Literal["dashboard", "company_context"] = "dashboard",
     user: Any = Depends(current_user),
     server: Any = Depends(get_server),
 ) -> dict[str, Any]:
@@ -388,23 +398,35 @@ async def create_thread(
 
     ``rebind=false`` inserts a thread without moving the agent's current
     dashboard session, so an embedded panel can keep its own conversation.
+    ``surface=company_context`` creates the thread on the AI writer's isolated
+    channel and session key, keeping it out of the regular new-task history.
     """
     require_agent_row(agent_id, user=user, as_user=as_user, server=server)
     effective_uid = as_user if as_user is not None else user.id
-    sk = ThreadRegistry.dashboard_key(agent_id=agent_id, user_id=effective_uid)
+    company_context = surface == "company_context"
+    channel_type = (
+        ThreadRegistry.CHANNEL_COMPANY_CONTEXT
+        if company_context
+        else ThreadRegistry.CHANNEL_DASHBOARD
+    )
+    sk = (
+        ThreadRegistry.company_context_key(agent_id=agent_id, user_id=effective_uid)
+        if company_context
+        else ThreadRegistry.dashboard_key(agent_id=agent_id, user_id=effective_uid)
+    )
     registry = server.app_runtime.gateway.thread_registry
     if rebind:
         tid = await registry.reset(
             agent_id=agent_id,
             user_id=effective_uid,
-            channel_type=ThreadRegistry.CHANNEL_DASHBOARD,
+            channel_type=channel_type,
             channel_subject_id=str(effective_uid),
         )
     else:
         tid = registry.create_thread(
             agent_id=agent_id,
             user_id=effective_uid,
-            channel_type=ThreadRegistry.CHANNEL_DASHBOARD,
+            channel_type=channel_type,
             session_key=sk,
         )
     return {"thread_id": tid, "session_key": sk}

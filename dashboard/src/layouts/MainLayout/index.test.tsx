@@ -17,7 +17,10 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("react-router-dom", () => ({
-  useLocation: () => ({ pathname: state.pathname }),
+  useLocation: () => ({ pathname: state.pathname, search: "", hash: "" }),
+  UNSAFE_LocationContext: {
+    Provider: ({ children }: { children: ReactNode }) => children,
+  },
   useNavigate: () => state.navigate,
   Routes: ({ children }: { children: ReactNode }) => children,
   Route: ({ path, element }: { path: string; element: ReactNode }) =>

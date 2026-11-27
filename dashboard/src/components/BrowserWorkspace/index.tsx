@@ -33,6 +33,7 @@ import {
   VIEWPORT_MODE_OPTIONS,
 } from "../../hooks/useViewportMode";
 import { normalizeUrl } from "../../utils/normalizeUrl";
+import { BROWSER_HOME_URL } from "../../config/browser";
 import { viewportModeLabel } from "../../utils/browserViewport";
 import { showApiError } from "../../utils/showApiToast";
 import BrowserViewer, { type BrowserViewerHandle } from "../BrowserViewer";
@@ -40,7 +41,7 @@ import styles from "./index.module.less";
 
 export type PanelMode = "hidden" | "bottom" | "right" | "popup";
 
-const DEFAULT_URL = "https://cloud.tencent.com";
+const DEFAULT_URL = BROWSER_HOME_URL;
 
 interface BrowserWorkspaceProps {
   /** Harness profile for the current user. Server enforces the same mapping. */

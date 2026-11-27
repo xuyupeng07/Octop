@@ -45,6 +45,8 @@ interface ChatDockPanelShellProps {
    * clicks do not close the dock while the menu is dismissing.
    */
   overlayMenuOpen?: boolean;
+  /** Folded keep-alive state: zero size and removed from the tab order. */
+  inactive?: boolean;
   children: React.ReactNode;
 }
 
@@ -127,6 +129,7 @@ const ChatDockPanelShell: React.FC<ChatDockPanelShellProps> = ({
   title,
   toolbarActions,
   overlayMenuOpen = false,
+  inactive = false,
   children,
 }) => {
   const { t } = useTranslation();
@@ -193,6 +196,14 @@ const ChatDockPanelShell: React.FC<ChatDockPanelShellProps> = ({
       clearWhenLeavingPopup(panelRef.current, styleRef.current);
     }
   }, [mode]);
+
+  // Folded keep-alive must not be reachable by keyboard or AT.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    if (inactive) panel.setAttribute("inert", "");
+    else panel.removeAttribute("inert");
+  }, [inactive]);
 
   // Esc exits fullscreen only (keeps popup open).
   useEffect(() => {
@@ -456,8 +467,10 @@ const ChatDockPanelShell: React.FC<ChatDockPanelShellProps> = ({
         isPopupDragging && styles.popupDragging,
         isPopupResizing && styles.popupResizing,
         popupFullscreen && styles.popupFullscreen,
+        inactive && styles.inactive,
       )}
       style={popupStyle}
+      aria-hidden={inactive || undefined}
     >
       <div
         className={styles.toolbar}
@@ -563,15 +576,17 @@ const ChatDockPanelShell: React.FC<ChatDockPanelShellProps> = ({
 
   return (
     <>
-      <div
-        className={cx(
-          styles.popupMask,
-          popupFullscreen && styles.popupMaskFullscreen,
-        )}
-        onClick={handleMaskClick}
-        aria-hidden
-        style={blockMaskClose ? { pointerEvents: "none" } : undefined}
-      />
+      {inactive ? null : (
+        <div
+          className={cx(
+            styles.popupMask,
+            popupFullscreen && styles.popupMaskFullscreen,
+          )}
+          onClick={handleMaskClick}
+          aria-hidden
+          style={blockMaskClose ? { pointerEvents: "none" } : undefined}
+        />
+      )}
       {panel}
     </>
   );

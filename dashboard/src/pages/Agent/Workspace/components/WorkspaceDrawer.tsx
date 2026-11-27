@@ -4,7 +4,7 @@
  * without modifying the global active-agent selection.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   App,
   Tree,
@@ -26,6 +26,7 @@ import {
 import type { TreeDataNode, TreeProps } from "antd";
 import {
   Folder,
+  FolderTree,
   RefreshCw,
   Save,
   Upload as UploadIcon,
@@ -36,7 +37,6 @@ import {
   Trash2,
   MoreHorizontal,
   ChevronLeft,
-  ChevronRight,
   FolderPlus,
   FilePlus,
 } from "lucide-react";
@@ -48,6 +48,7 @@ import { workspaceApi } from "../../../../api/modules/workspace";
 import { useAgent } from "../../../../context/AgentContext";
 import { useIsMobile } from "../../../../hooks/useIsMobile";
 import { useHorizontalResize } from "../../../../hooks/useHorizontalResize";
+import RailEdgeControl from "../../../../components/RailEdgeControl";
 import { useListPanelCollapsed } from "../../../../hooks/useListPanelCollapsed";
 import { useServerTimezone } from "../../../../hooks/useServerTimezone";
 import { formatServerIsoDateTime } from "../../../../utils/formatMessageTime";
@@ -301,12 +302,27 @@ export default function WorkspaceDrawer({
 
   const rootLabel = t("workspace.root", "工作区");
 
-  const { size: treeWidth, onResizeStart } = useHorizontalResize({
+  const {
+    size: treeWidth,
+    isResizing: treeIsResizing,
+    onResizeStart,
+    handleProps: treeResizeHandleProps,
+  } = useHorizontalResize({
     min: 180,
     max: 420,
     defaultSize: 240,
     storageKey: "octop:workspace-drawer-tree-width",
   });
+  const treePaneRef = useRef<HTMLDivElement | null>(null);
+
+  // Keep the collapsed tree out of the tab order / a11y tree while it stays
+  // mounted so the width transition has something to animate.
+  useEffect(() => {
+    const element = treePaneRef.current;
+    if (!element) return;
+    if (!isMobile && treeCollapsed) element.setAttribute("inert", "");
+    else element.removeAttribute("inert");
+  }, [isMobile, treeCollapsed]);
 
   const buildWorkspaceRootNode = useCallback(
     (children: TreeDataNode[]): TreeDataNode => ({
@@ -831,53 +847,24 @@ export default function WorkspaceDrawer({
     );
   };
 
-  const renderSplitDivider = () => (
-    <div
-      data-split-divider=""
-      className={cx(
-        styles.splitDivider,
-        treeCollapsed && styles.splitDividerCollapsed,
-      )}
-    >
-      {!treeCollapsed && (
-        <div
-          className={styles.resizeHandle}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={t("workspace.resizeTree", "调整目录宽度")}
-          onPointerDown={onResizeStart}
+  const renderSplitDivider = () => {
+    // No tree to resize while collapsed; expand lives in the workspace toolbar.
+    if (treeCollapsed) return null;
+    return (
+      <div data-split-divider="" className={styles.splitDivider}>
+        <RailEdgeControl
+          expanded
+          side="end"
+          onToggle={toggleTreeCollapsed}
+          label={t("workspace.hideTree", "收起目录树")}
+          hint={t("workspace.hideTree", "收起目录树")}
+          onResizeStart={onResizeStart}
+          resizeLabel={t("workspace.resizeTree", "调整目录宽度")}
+          resizeGripProps={treeResizeHandleProps}
         />
-      )}
-      <Tooltip
-        title={
-          treeCollapsed
-            ? t("workspace.showTree", "显示目录树")
-            : t("workspace.hideTree", "收起目录树")
-        }
-      >
-        <button
-          type="button"
-          className={styles.splitToggleBtn}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleTreeCollapsed();
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          aria-label={
-            treeCollapsed
-              ? t("workspace.showTree", "显示目录树")
-              : t("workspace.hideTree", "收起目录树")
-          }
-        >
-          {treeCollapsed ? (
-            <ChevronRight size={14} strokeWidth={2} />
-          ) : (
-            <ChevronLeft size={14} strokeWidth={2} />
-          )}
-        </button>
-      </Tooltip>
-    </div>
-  );
+      </div>
+    );
+  };
 
   const handleEdit = async () => {
     if (!agentId || !selectedKey) return;
@@ -1061,6 +1048,27 @@ export default function WorkspaceDrawer({
         </span>
       )}
       <Space size={isMobile ? 4 : 8} className={styles.drawerTitleActions}>
+        {!isMobile ? (
+          <Tooltip
+            title={
+              treeCollapsed
+                ? t("workspace.showTree", "显示目录树")
+                : t("workspace.hideTree", "收起目录树")
+            }
+          >
+            <Button
+              size="small"
+              icon={<FolderTree size={13} />}
+              onClick={toggleTreeCollapsed}
+              aria-label={
+                treeCollapsed
+                  ? t("workspace.showTree", "显示目录树")
+                  : t("workspace.hideTree", "收起目录树")
+              }
+              aria-pressed={!treeCollapsed}
+            />
+          </Tooltip>
+        ) : null}
         <Tooltip
           title={
             isMobile
@@ -1217,11 +1225,18 @@ export default function WorkspaceDrawer({
           className={cx(styles.split, isMobile && styles.splitMobile)}
           style={{ flex: 1, minHeight: 0 }}
         >
-          {((!isMobile && !treeCollapsed) ||
-            (isMobile && mobilePane === "tree")) && (
+          {(!isMobile || mobilePane === "tree") && (
             <div
-              className={styles.treePane}
-              style={isMobile ? undefined : { width: treeWidth }}
+              ref={treePaneRef}
+              className={cx(
+                styles.treePane,
+                !isMobile && treeCollapsed && styles.treePaneCollapsed,
+                treeIsResizing && styles.treePaneResizing,
+              )}
+              style={
+                isMobile ? undefined : { width: treeCollapsed ? 0 : treeWidth }
+              }
+              aria-hidden={!isMobile && treeCollapsed ? true : undefined}
             >
               <div className={styles.treeScroll}>
                 {treeLoading ? (

@@ -21,6 +21,7 @@ class User:
     display_name: str | None
     locale: str = "zh"
     permissions: list[str] = field(default_factory=list)
+    phone: str | None = None
 
     @property
     def label(self) -> str:

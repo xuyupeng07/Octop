@@ -23,10 +23,12 @@ vi.mock("../hooks/useIsMobile", () => ({
   useIsMobile: () => false,
 }));
 
+const layoutModeMock = vi.hoisted(() => ({ setLayoutMode: vi.fn() }));
+
 vi.mock("../context/LayoutModeContext", () => ({
   useLayoutMode: () => ({
     layoutMode: "classic",
-    setLayoutMode: vi.fn(),
+    setLayoutMode: layoutModeMock.setLayoutMode,
   }),
 }));
 
@@ -111,6 +113,40 @@ describe("AvatarDropdown token usage entry", () => {
   });
 });
 
+describe("AvatarDropdown page layout switch", () => {
+  beforeEach(() => {
+    layoutModeMock.setLayoutMode.mockClear();
+  });
+
+  it("sits directly below appearance and switches the mode", async () => {
+    const view = userEvent.setup();
+    render(<AvatarDropdown user={user} placement="sidebar" />);
+    await view.click(screen.getByRole("button", { name: /Ada/ }));
+
+    const appearance = screen.getByText("account.appearance");
+    const layout = screen.getByText("account.layoutMode");
+    expect(
+      appearance.compareDocumentPosition(layout) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "account.layoutClassic" }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    await view.click(
+      screen.getByRole("button", { name: "account.layoutMinimal" }),
+    );
+    expect(layoutModeMock.setLayoutMode).toHaveBeenCalledWith("minimal");
+  });
+
+  it("is no longer repeated inside personal settings", async () => {
+    await openSettings();
+    expect(
+      screen.queryByText("account.layoutModeHint"),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("AvatarDropdown personal settings", () => {
   it("puts save and cancel in the drawer footer", async () => {
     await openSettings();
@@ -151,12 +187,14 @@ describe("AvatarDropdown personal settings", () => {
     ).not.toBeInTheDocument();
     await view.click(screen.getByRole("button", { name: "account.security" }));
 
-    expect(
-      await screen.findByText("account.currentPassword"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "account.changePassword" }),
-    ).toBeInTheDocument();
+    // The drawer re-renders when MFA status resolves, so wait for the text
+    // instead of asserting on a node captured before that update.
+    await screen.findByText("account.currentPassword");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "account.changePassword" }),
+      ).toBeInTheDocument(),
+    );
     expect(
       document.querySelector(".ant-drawer-right, .octop-drawer-right"),
     ).toBeTruthy();

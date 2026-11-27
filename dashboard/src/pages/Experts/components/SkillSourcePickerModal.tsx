@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Empty, Input, List, Segmented, Spin } from "antd";
+import { Button, Drawer, Empty, List, Segmented, Spin } from "antd";
+import SearchField from "../../../components/SearchField";
 import { useTranslation } from "react-i18next";
 
 import { request } from "../../../api/request";
@@ -212,10 +213,10 @@ export default function SkillSourcePickerModal({
             >
               {t("experts.backToAgents")}
             </Button>
-            <Input
-              allowClear
+            <SearchField
+              clearable
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={setQuery}
               placeholder={t("experts.searchAgentSkills")}
               style={{ maxWidth: 240 }}
             />

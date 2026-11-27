@@ -1,56 +1,98 @@
 /*
- * Splash: the first frame of the app, on screen until the sidecar reports
- * healthy. Mirrors the Dashboard boot screen (horizontal lockup above the
- * shared arc and status line) so the swap from shell to Dashboard reads as
- * one continuous startup.
- *
- * A cold start can hold this page for ten seconds or more. The arc is the
- * Dashboard's OctopSpinner: a faint track and a short brand sweep, empty in
- * the middle. It is inlined here because this page paints before the
- * Dashboard bundle exists.
+ * Premium Early Window splash. The main process owns the milestones. This
+ * stylesheet only renders the latest real launch state without inventing time.
  */
 .splash {
-  height: 100%;
+  --splash-glow: rgba(231, 0, 19, 0.1);
+  --splash-text: #351216;
+  --splash-muted: rgba(53, 18, 22, 0.58);
+  --splash-quiet: rgba(53, 18, 22, 0.3);
+  --splash-track: rgba(53, 18, 22, 0.14);
+  --splash-red: #c91e31;
+
+  position: relative;
   display: flex;
-  flex-direction: column;
+  min-height: 100%;
   align-items: center;
-  /* Not quite centred: a stack balanced on the exact midline reads as sitting
-     low once the eye includes the version stamp at the bottom. */
   justify-content: center;
+  overflow: hidden;
   padding: 32px 24px 56px;
+  color: var(--splash-text);
   background:
-    radial-gradient(
-      720px 380px at 50% -8%,
-      rgba(231, 0, 19, 0.11),
-      transparent 68%
-    ),
-    var(--page);
+    radial-gradient(56% 52% at 50% 42%, var(--splash-glow), transparent 72%),
+    radial-gradient(34% 35% at 76% 20%, rgba(231, 0, 19, 0.045), transparent 72%),
+    linear-gradient(135deg, #f7eff1 0%, #f4e9eb 52%, #f8f0f1 100%);
   user-select: none;
 
   :global(html[data-theme="dark"]) & {
+    --splash-glow: rgba(130, 21, 35, 0.3);
+    --splash-text: rgba(255, 255, 255, 0.94);
+    --splash-muted: rgba(255, 224, 226, 0.56);
+    --splash-quiet: rgba(255, 224, 226, 0.28);
+    --splash-track: rgba(255, 224, 226, 0.16);
+    --splash-red: #f04452;
     background:
-      radial-gradient(
-        720px 380px at 50% -8%,
-        rgba(255, 90, 95, 0.1),
-        transparent 68%
-      ),
-      var(--page);
+      radial-gradient(56% 52% at 50% 42%, var(--splash-glow), transparent 72%),
+      radial-gradient(34% 35% at 76% 20%, rgba(240, 68, 82, 0.12), transparent 72%),
+      linear-gradient(135deg, #10080a 0%, #1b0c10 52%, #0e080a 100%);
+  }
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    content: "";
+    opacity: 0.05;
+    pointer-events: none;
+    background-image:
+      linear-gradient(color-mix(in srgb, var(--splash-red) 20%, transparent) 1px, transparent 1px),
+      linear-gradient(90deg, color-mix(in srgb, var(--splash-red) 20%, transparent) 1px, transparent 1px);
+    background-size: 64px 64px;
+    mask-image: radial-gradient(ellipse at center, black 12%, transparent 70%);
+  }
+
+  &::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    opacity: 0.07;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
+    mix-blend-mode: soft-light;
   }
 }
 
 .stack {
+  position: relative;
+  z-index: 1;
   display: flex;
+  width: min(620px, 84vw);
   flex-direction: column;
   align-items: center;
+  transform: translateY(-2vh);
   animation: splash-in 420ms ease-out both;
 }
 
+.halo {
+  position: absolute;
+  top: -64px;
+  width: min(660px, 90vw);
+  height: 300px;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at center, color-mix(in srgb, var(--splash-red) 15%, transparent), transparent 58%),
+    radial-gradient(ellipse at center, color-mix(in srgb, var(--splash-text) 5%, transparent), transparent 72%);
+  filter: blur(16px);
+  opacity: 0.86;
+}
+
 .logo {
+  position: relative;
+  z-index: 1;
   display: block;
-  height: 72px;
-  width: auto;
-  max-width: min(260px, 75vw);
+  width: min(500px, 76vw);
+  height: auto;
   object-fit: contain;
+  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.22));
 }
 
 .logoDark {
@@ -67,19 +109,21 @@
   }
 }
 
-.status {
+.loading {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 24px 0 0;
+  margin: 48px 0 0;
+  color: var(--splash-muted);
   font-size: 16px;
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0.01em;
-  color: var(--text-secondary);
 }
 
-/* Same arc as dashboard OctopSpinner, sized to the status line, not the lockup. */
+/* Same arc as dashboard OctopSpinner, sized to the loading line. */
 .spinner {
   position: relative;
   display: block;
@@ -124,9 +168,9 @@
   position: absolute;
   inset-block-end: 18px;
   margin: 0;
-  font-size: 11.5px;
+  color: var(--splash-quiet);
+  font-size: 11px;
   letter-spacing: 0.02em;
-  color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
 }
 
@@ -143,7 +187,26 @@
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translateY(-2vh);
+  }
+}
+
+@media (max-width: 640px) {
+  .splash {
+    padding-inline: 18px;
+  }
+
+  .stack {
+    transform: translateY(-1vh);
+  }
+
+  .halo {
+    top: -42px;
+    height: 190px;
+  }
+
+  .loading {
+    margin-top: 40px;
   }
 }
 

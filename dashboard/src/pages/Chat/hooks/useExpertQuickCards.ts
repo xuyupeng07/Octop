@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { agentChatApi } from "../../../api/modules/agentChat";
 import type { OctopAgent } from "../../../context/AgentContext";
@@ -31,20 +31,36 @@ function mapQuickPrompts(
 export function useExpertChatWelcome(agent: OctopAgent | null): {
   quickCards: WelcomeQuickCard[];
   welcomeSuffix: string | null;
+  /** Expert-configured opening line; null falls back to the i18n greeting. */
+  greeting: string | null;
+  /** True while the current expert's welcome data is still loading. */
+  loading: boolean;
 } {
   const { i18n } = useTranslation();
   const [fetchedCards, setFetchedCards] = useState<WelcomeQuickCard[]>([]);
   const [welcomeSuffix, setWelcomeSuffix] = useState<string | null>(null);
+  const [greeting, setGreeting] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  // Never paint the previous expert's prompts/description/opening line under the
+  // new expert: clear before the browser paints, then the welcome block keeps
+  // its reserved height and fills in when the lookup returns.
+  useLayoutEffect(() => {
+    setFetchedCards([]);
+    setWelcomeSuffix(null);
+    setGreeting(null);
+    setLoading(Boolean(agent?.agent_id));
+  }, [agent?.agent_id]);
 
   useEffect(() => {
     let cancelled = false;
     const locale: "zh" | "en" = i18n.language.startsWith("zh") ? "zh" : "en";
     const agentId = agent?.agent_id;
     if (!agentId) {
-      setFetchedCards([]);
-      setWelcomeSuffix(null);
+      setLoading(false);
       return;
     }
+    setLoading(true);
 
     void agentChatApi
       .welcome(agentId)
@@ -55,11 +71,15 @@ export function useExpertChatWelcome(agent: OctopAgent | null): {
           pickLocale(data.welcome_message, locale, { crossFallback: false }) ||
             null,
         );
+        setGreeting(data.greeting?.trim() || null);
+        setLoading(false);
       })
       .catch(() => {
         if (!cancelled) {
           setFetchedCards([]);
           setWelcomeSuffix(null);
+          setGreeting(null);
+          setLoading(false);
         }
       });
 
@@ -68,5 +88,5 @@ export function useExpertChatWelcome(agent: OctopAgent | null): {
     };
   }, [agent?.agent_id, i18n.language]);
 
-  return { quickCards: fetchedCards, welcomeSuffix };
+  return { quickCards: fetchedCards, welcomeSuffix, greeting, loading };
 }

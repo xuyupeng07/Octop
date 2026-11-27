@@ -410,6 +410,38 @@ def test_loads_mobile_capabilities(tmp_path: Path) -> None:
     assert cfg.capabilities.mobile.backend == "physical"
 
 
+def test_hidden_surfaces_off_by_default_and_env_opt_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OCTOP_ENABLE_REMOTE_DESKTOP", raising=False)
+    monkeypatch.delenv("OCTOP_ENABLE_AGENT_COLLAB", raising=False)
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({"capabilities": {}}))
+    cfg = load_config(cfg_path)
+    assert cfg.capabilities.remote_desktop is False
+    assert cfg.capabilities.agent_collab is False
+
+    monkeypatch.setenv("OCTOP_ENABLE_REMOTE_DESKTOP", "1")
+    monkeypatch.setenv("OCTOP_ENABLE_AGENT_COLLAB", "true")
+    cfg = load_config(cfg_path)
+    assert cfg.capabilities.remote_desktop is True
+    assert cfg.capabilities.agent_collab is True
+
+
+def test_capabilities_config_can_enable_hidden_surfaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OCTOP_ENABLE_REMOTE_DESKTOP", raising=False)
+    monkeypatch.delenv("OCTOP_ENABLE_AGENT_COLLAB", raising=False)
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(
+        json.dumps({"capabilities": {"remote_desktop": True, "agent_collab": True}})
+    )
+    cfg = load_config(cfg_path)
+    assert cfg.capabilities.remote_desktop is True
+    assert cfg.capabilities.agent_collab is True
+
+
 def test_corrupt_config_names_file_and_position_without_leaking_contents(tmp_path: Path):
     """issue #730: a bare JSONDecodeError never says *which* config file failed."""
     cfg_path = tmp_path / "config.json"

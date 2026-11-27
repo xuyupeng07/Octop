@@ -1,8 +1,7 @@
-import { useCallback, type RefObject } from "react";
+import { useCallback, type HTMLAttributes, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import SessionList from "./SessionList";
-import MinimalAgentSessionNav from "./MinimalAgentSessionNav";
 import type { Session } from "../hooks/useSessions";
 import type { OctopAgent } from "../../../context/AgentContext";
 import RailEdgeControl from "../../../components/RailEdgeControl";
@@ -44,6 +43,8 @@ interface ChatSidebarPanelProps {
   forkDisabledHint?: string;
   onSidebarOpenChange: (open: boolean) => void;
   onSidebarResizeStart: (e: React.PointerEvent) => void;
+  /** ARIA / keyboard bindings for the resize grip (shared controller). */
+  sidebarResizeHandleProps?: HTMLAttributes<HTMLDivElement>;
   /** Mounted in MainLayout left rail (between app nav and content). */
   layoutRail?: boolean;
   /**
@@ -80,6 +81,7 @@ export default function ChatSidebarPanel({
   forkDisabledHint,
   onSidebarOpenChange,
   onSidebarResizeStart,
+  sidebarResizeHandleProps,
   layoutRail = false,
   navEmbedded = false,
 }: ChatSidebarPanelProps) {
@@ -104,23 +106,7 @@ export default function ChatSidebarPanel({
     isMacPlatform(),
   )})`;
 
-  const sessionList = navEmbedded ? (
-    <MinimalAgentSessionNav
-      agents={agents}
-      activeId={activeThreadId}
-      activeAgentId={resolvedAgentId ?? null}
-      activeSessions={sessions}
-      onSelect={onSelectSession}
-      onAgentSelect={onAgentSelect}
-      onNewChat={onNewChatWithAgent}
-      onDeleteActive={onDeleteSession}
-      onRenameActive={onRenameSession}
-      onPinActive={onPinSession}
-      onFork={onForkSession}
-      activeForkDisabled={forkDisabled}
-      activeForkDisabledHint={forkDisabledHint}
-    />
-  ) : (
+  const sessionList = (
     <SessionList
       agents={agents}
       unreadyExperts={unreadyExperts}
@@ -141,6 +127,7 @@ export default function ChatSidebarPanel({
       onFork={onForkSession}
       activeForkDisabled={forkDisabled}
       activeForkDisabledHint={forkDisabledHint}
+      embedded={navEmbedded}
     />
   );
 
@@ -196,6 +183,7 @@ export default function ChatSidebarPanel({
           shortcut={railShortcutAria("toggle-history")}
           onResizeStart={onSidebarResizeStart}
           resizeLabel={t("chat.resizeSidebar", "调整侧栏宽度")}
+          resizeGripProps={sidebarResizeHandleProps}
         />
       )}
     </div>

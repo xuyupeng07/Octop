@@ -1,6 +1,5 @@
 /** Shared visual atoms for the admin usage page and its detail drawer. */
 
-import type { ReactNode } from "react";
 import cx from "classnames";
 import styles from "./index.module.less";
 
@@ -86,15 +85,6 @@ export function StatusDot({
         )}
       />
       <span>{label}</span>
-    </span>
-  );
-}
-
-export function Metric({ main, sub }: { main: ReactNode; sub?: ReactNode }) {
-  return (
-    <span className={styles.metric}>
-      <span className={styles.metricMain}>{main}</span>
-      {sub ? <span className={styles.metricSub}>{sub}</span> : null}
     </span>
   );
 }

@@ -310,15 +310,45 @@
   cursor: col-resize;
 }
 
+/* The collapsed rail button straddles the card's left edge; do not clip it by
+   the rounded card. The list pane carries matching corner radii instead. */
+.layoutCollapsed {
+  overflow: visible;
+}
+
 .baseList {
   display: flex;
   flex-direction: column;
   gap: 12px;
   flex-shrink: 0;
   width: var(--knowledge-bases-sidebar-width, 280px);
+  min-width: 0;
   min-height: 0;
   padding: 16px;
   background: var(--fn-bg-secondary);
+  overflow: hidden;
+  border-radius: var(--fn-radius-lg) 0 0 var(--fn-radius-lg);
+  /* Width is inline during resize/collapse; animate the fold so the detail
+     pane widens continuously instead of jumping. */
+  transition:
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+}
+
+.baseListCollapsed {
+  padding: 0;
+  opacity: 0;
+}
+
+.baseListResizing {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .baseList {
+    transition: none;
+  }
 }
 
 .listPanelHeader {
@@ -336,6 +366,12 @@
   font-size: 13px;
   font-weight: 600;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Settings entry sits on the title row so the page needs no extra action row. */
+.listPanelSettings {
+  flex-shrink: 0;
   white-space: nowrap;
 }
 
@@ -557,83 +593,13 @@
   background: #e6f4ff;
 }
 
+/* Divider width is owned by RailEdgeControl so every rail matches the nav. */
 .splitDivider {
   position: relative;
   flex-shrink: 0;
   align-self: stretch;
-  width: 8px;
-  margin: 0 -1px;
-  z-index: 2;
-  background: var(--fn-border-secondary);
-}
-
-.splitDividerCollapsed {
   width: 0;
-  margin: 0;
-  background: transparent;
-}
-
-.listPanelEdgeToggle {
-  position: absolute;
-  // Match the folder-tree toggle, which is centered in the file pane
-  // below the detail padding, toolbar, and path row (16+44+30 = 90).
-  top: calc(50% + 45px);
-  left: 50%;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--fn-border-secondary);
-  border-radius: 8px;
-  background: var(--fn-bg-elevated, var(--fn-bg-secondary));
-  color: var(--fn-text-secondary);
-  box-shadow: 0 1px 4px
-    color-mix(in srgb, var(--fn-text-primary) 8%, transparent);
-  cursor: pointer;
-  transform: translate(-50%, -50%);
-
-  &:hover {
-    border-color: var(--fn-border-primary);
-    background: var(--fn-bg-secondary);
-    color: var(--fn-text-primary);
-  }
-}
-
-.splitDividerCollapsed .listPanelEdgeToggle {
-  left: 8px;
-  transform: translate(0, -50%);
-}
-
-.resizeHandle {
-  position: absolute;
-  inset: 0;
-  cursor: col-resize;
-  z-index: 1;
-
-  &::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 2px;
-    height: 36px;
-    border-radius: 2px;
-    background: var(--fn-border-secondary);
-    opacity: 0.55;
-    transition:
-      opacity 0.15s,
-      background 0.15s;
-  }
-
-  &:hover::after,
-  .layoutResizing &::after {
-    opacity: 1;
-    background: var(--fn-text-tertiary);
-  }
+  z-index: 2;
 }
 
 .detail {
@@ -643,6 +609,7 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
+  border-radius: 0 var(--fn-radius-lg) var(--fn-radius-lg) 0;
   padding: 16px 20px 0;
 }
 
@@ -673,6 +640,12 @@
   gap: 6px;
   min-width: 0;
   overflow: hidden;
+}
+
+/* Folder-tree switch in the docs toolbar (the tree hides entirely when off). */
+.treeToggle[aria-pressed="true"] {
+  color: var(--fn-color-brand);
+  background: var(--fn-bg-hover);
 }
 
 .detailBody {
@@ -734,6 +707,7 @@
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: color-mix(
@@ -741,6 +715,23 @@
     var(--fn-bg-secondary) 88%,
     var(--fn-bg-container)
   );
+  transition:
+    width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.18s ease;
+}
+
+.docTreePaneCollapsed {
+  opacity: 0;
+}
+
+.docTreePaneResizing {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docTreePane {
+    transition: none;
+  }
 }
 
 .docTreeHeader {
@@ -836,96 +827,6 @@
 .docTreeFolderIcon {
   flex-shrink: 0;
   color: #d97706;
-}
-
-.docTreeDivider {
-  position: relative;
-  flex-shrink: 0;
-  align-self: stretch;
-  width: 12px;
-  margin: 0;
-  z-index: 2;
-  background: transparent;
-
-  &::before {
-    content: "";
-    position: absolute;
-    top: 10px;
-    bottom: 10px;
-    left: 50%;
-    width: 1px;
-    background: var(--fn-border-secondary);
-    transform: translateX(-50%);
-  }
-}
-
-.docTreeDividerCollapsed {
-  width: 0;
-  background: transparent;
-
-  &::before {
-    display: none;
-  }
-}
-
-.docTreeResize {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  cursor: col-resize;
-
-  &::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 2px;
-    height: 36px;
-    border-radius: 2px;
-    background: var(--fn-border-secondary);
-    opacity: 0;
-    transform: translate(-50%, -50%);
-    transition:
-      opacity 0.15s,
-      background 0.15s;
-  }
-
-  &:hover::after {
-    background: var(--fn-text-tertiary);
-    opacity: 1;
-  }
-}
-
-.docTreeToggle {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 44px;
-  padding: 0;
-  border: 1px solid var(--fn-border-secondary);
-  border-radius: 8px;
-  background: var(--fn-bg-elevated, var(--fn-bg-secondary));
-  color: var(--fn-text-secondary);
-  box-shadow: 0 1px 4px
-    color-mix(in srgb, var(--fn-text-primary) 8%, transparent);
-  cursor: pointer;
-  transform: translate(-50%, -50%);
-
-  &:hover {
-    border-color: var(--fn-border-primary);
-    background: var(--fn-bg-secondary);
-    color: var(--fn-text-primary);
-  }
-}
-
-.docTreeDividerCollapsed .docTreeToggle {
-  left: 8px;
-  transform: translate(0, -50%);
 }
 
 .docsMain {
@@ -1570,6 +1471,7 @@
     min-height: 0;
     padding: 0;
     background: transparent;
+    border-radius: 0;
   }
 
   .layoutMobile .detail {

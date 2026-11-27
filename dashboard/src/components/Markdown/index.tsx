@@ -7,6 +7,7 @@ import {
   useMemo,
   type CSSProperties,
   type ReactNode,
+  type MouseEvent as ReactMouseEvent,
   type AnchorHTMLAttributes,
   type TableHTMLAttributes,
   type ImgHTMLAttributes,
@@ -14,13 +15,27 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useTranslation } from "react-i18next";
-import { Tooltip } from "antd";
+import { Image, Tooltip } from "antd";
 import cx from "classnames";
-import { Camera, Check, Copy, FileDown, ImageDown } from "lucide-react";
+import {
+  Camera,
+  Check,
+  Copy,
+  Download,
+  FileDown,
+  FileText,
+  ImageDown,
+} from "lucide-react";
 import {
   AuthFileDownloadLink,
+  downloadAuthFile,
   isAuthDownloadHref,
 } from "../AuthFileDownloadLink";
+import { useAuthImageSrc } from "../../hooks/useAuthImageSrc";
+import {
+  resolveArtifactTarget,
+  type ArtifactTarget,
+} from "../../utils/artifactLinks";
 import { isShellLanguage } from "../../utils/shellCodeBlock";
 import { copyText } from "../../utils/copyText";
 import { message } from "../../utils/antdMessage";
@@ -491,83 +506,144 @@ function nodeSource(markdown: string, node: unknown): string {
   return markdown.slice(start, end).trim();
 }
 
-/**
- * Convert a file:// URI or absolute path that lives inside the agent workspace
- * to a browser-accessible URL via the /api/workspace/media endpoint.
- *
- * Examples:
- *   file:///home/wally/.octop/workspace/foo.png  → /api/workspace/media?path=foo.png
- *   /home/wally/.octop/workspace/sub/bar.jpg     → /api/workspace/media?path=sub/bar.jpg
- *
- * Paths that are already HTTP(S) or data URIs are returned unchanged.
- * Paths outside the workspace are returned unchanged (will fail to load,
- * which is the correct behaviour — we don't want to expose arbitrary files).
- */
-function resolveImageSrc(src: string): string {
-  if (!src) return src;
-  // Already a web URL or data URI – keep as-is
-  if (
-    /^https?:\/\//i.test(src) ||
-    src.startsWith("data:") ||
-    src.startsWith("/api/")
-  ) {
-    return src;
-  }
-
-  let filePath = src;
-  // Decode file:// URI → absolute path
-  if (src.startsWith("file://")) {
-    try {
-      filePath = decodeURIComponent(new URL(src).pathname);
-    } catch {
-      filePath = src.replace(/^file:\/\//, "");
-    }
-  }
-
-  // Match workspace path: ends in /.octop/workspace/<rest>
-  const workspaceMatch = filePath.match(/[/\\]\.octop[/\\]workspace[/\\](.*)/);
-  if (workspaceMatch) {
-    const relPath = workspaceMatch[1].replace(/\\/g, "/");
-    return `/api/workspace/media?path=${encodeURIComponent(relPath)}`;
-  }
-
-  return src;
+function ArtifactFallback({ label }: { label: string }) {
+  return (
+    <span style={{ color: "var(--fn-text-tertiary, #999)", fontSize: 13 }}>
+      [{label}]
+    </span>
+  );
 }
 
-/** Markdown image with automatic file:// → /api/workspace/media conversion and error fallback. */
+/**
+ * Workspace file link rendered from model-authored Markdown.
+ *
+ * Click opens the file in the right-hand workspace preview when the chat
+ * provides a handler; outside chat, or without one, it downloads the file.
+ */
+function MarkdownArtifactLink({
+  target,
+  children,
+  onOpen,
+}: {
+  target: ArtifactTarget;
+  children?: ReactNode;
+  onOpen?: (target: ArtifactTarget) => void;
+}) {
+  const { t } = useTranslation();
+  const download = useCallback(() => {
+    void downloadAuthFile(target.downloadUrl, {
+      filename: target.filename,
+    }).catch(() => {
+      message.error(t("markdown.downloadFailed"));
+    });
+  }, [target, t]);
+
+  const open = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      if (onOpen) onOpen(target);
+      else download();
+    },
+    [download, onOpen, target],
+  );
+
+  const label = children ?? target.filename;
+  return (
+    <span className={styles.artifactLinkWrap}>
+      <button
+        type="button"
+        className={styles.artifactLink}
+        title={target.relPath}
+        onClick={open}
+      >
+        <FileText size={14} strokeWidth={2} aria-hidden="true" />
+        <span className={styles.artifactLinkLabel}>{label}</span>
+      </button>
+      <Tooltip title={t("markdown.downloadArtifact")} mouseEnterDelay={0.35}>
+        <button
+          type="button"
+          className={styles.artifactLinkDownload}
+          aria-label={t("markdown.downloadArtifact")}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            download();
+          }}
+        >
+          <Download size={13} strokeWidth={2} aria-hidden="true" />
+        </button>
+      </Tooltip>
+    </span>
+  );
+}
+
+/**
+ * Markdown image.  Workspace paths resolve to the authenticated agent media
+ * endpoint; external/data URLs keep working.  Rendered through an antd Image
+ * so users can preview it, with an explicit download affordance for artifacts.
+ */
 function MarkdownImage({
   src,
   alt,
+  agentId,
   ...props
-}: { src?: string; alt?: string } & ImgHTMLAttributes<HTMLImageElement>) {
-  const resolved = resolveImageSrc(src || "");
-  const [imgSrc, setImgSrc] = useState(resolved);
-  const failed = useRef(false);
+}: {
+  src?: string;
+  alt?: string;
+  agentId?: string | null;
+} & ImgHTMLAttributes<HTMLImageElement>) {
+  const { t } = useTranslation();
+  const target = useMemo(
+    () => resolveArtifactTarget(src, agentId, "image"),
+    [src, agentId],
+  );
+  const resolvedSrc = target?.previewUrl || src || "";
+  const { src: imgSrc, loadState } = useAuthImageSrc(
+    resolvedSrc,
+    target?.filename || alt,
+  );
 
-  const handleError = useCallback(() => {
-    if (failed.current) return;
-    failed.current = true;
-    // If the resolved URL also fails (e.g. image not in workspace), show alt text gracefully
-    setImgSrc("");
-  }, []);
+  if (loadState === "error" || (!imgSrc && loadState !== "loading")) {
+    return <ArtifactFallback label={alt || target?.filename || "image"} />;
+  }
+  if (!imgSrc) return <span className={styles.markdownImageLoading}>…</span>;
 
-  if (!imgSrc) {
-    // Render a subtle placeholder instead of a broken image icon
+  if (!target) {
     return (
-      <span style={{ color: "var(--fn-text-tertiary, #999)", fontSize: 13 }}>
-        [{alt || "image"}]
-      </span>
+      <img
+        src={imgSrc}
+        alt={alt}
+        style={{ maxWidth: "100%", borderRadius: 8 }}
+        {...props}
+      />
     );
   }
 
   return (
-    <img
-      src={imgSrc}
-      alt={alt}
-      onError={handleError}
-      style={{ maxWidth: "100%", borderRadius: 8 }}
-      {...props}
-    />
+    <span className={styles.markdownImageWrap}>
+      <Image
+        src={imgSrc}
+        alt={alt || target.filename}
+        className={styles.markdownImage}
+        preview={{ src: imgSrc }}
+      />
+      <Tooltip title={t("markdown.downloadArtifact")} mouseEnterDelay={0.35}>
+        <button
+          type="button"
+          className={styles.markdownImageDownload}
+          aria-label={t("markdown.downloadArtifact")}
+          onClick={() => {
+            void downloadAuthFile(target.downloadUrl, {
+              filename: target.filename,
+            }).catch(() => {
+              message.error(t("markdown.downloadFailed"));
+            });
+          }}
+        >
+          <ImageDown size={14} strokeWidth={2} aria-hidden="true" />
+        </button>
+      </Tooltip>
+    </span>
   );
 }
 
@@ -623,6 +699,10 @@ export interface MarkdownProps {
   shellCommandDisabled?: boolean;
   shellCommandDisabledTitle?: string;
   shellCommandLabel?: string;
+  /** Agent that owns the workspace these Markdown links point into. */
+  agentId?: string | null;
+  /** Open a workspace artifact in the chat dock instead of downloading it. */
+  onOpenArtifact?: (target: ArtifactTarget) => void;
 }
 
 const Markdown = memo(function Markdown({
@@ -634,6 +714,8 @@ const Markdown = memo(function Markdown({
   shellCommandDisabled,
   shellCommandDisabledTitle,
   shellCommandLabel,
+  agentId,
+  onOpenArtifact,
 }: MarkdownProps) {
   const isDark = useIsDark();
   const { t } = useTranslation();
@@ -659,6 +741,14 @@ const Markdown = memo(function Markdown({
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}
+        // Keep workspace paths (file:, absolute) intact so the artifact
+        // resolver can map them; still block script-capable URLs.
+        urlTransform={(url, key) => {
+          const trimmed = url.trim();
+          if (/^(?:javascript|vbscript):/i.test(trimmed)) return "";
+          if (key === "href" && /^data:/i.test(trimmed)) return "";
+          return url;
+        }}
         components={{
           code(
             codeProps: React.ComponentPropsWithoutRef<"code"> & {
@@ -768,6 +858,16 @@ const Markdown = memo(function Markdown({
                 </AuthFileDownloadLink>
               );
             }
+            // Model-authored workspace links: render a file affordance instead
+            // of navigating the tab to a path the browser cannot open.
+            const artifact = resolveArtifactTarget(href, agentId, "file");
+            if (artifact) {
+              return (
+                <MarkdownArtifactLink target={artifact} onOpen={onOpenArtifact}>
+                  {children}
+                </MarkdownArtifactLink>
+              );
+            }
             return (
               <a href={href} target="_blank" rel="noreferrer" {...props}>
                 {children}
@@ -775,7 +875,7 @@ const Markdown = memo(function Markdown({
             );
           },
 
-          // Images: convert file:// paths to accessible HTTP URLs
+          // Images: resolve workspace paths to the authenticated media API.
           img({
             src,
             alt,
@@ -784,7 +884,9 @@ const Markdown = memo(function Markdown({
             src?: string;
             alt?: string;
           } & ImgHTMLAttributes<HTMLImageElement>) {
-            return <MarkdownImage src={src} alt={alt} {...props} />;
+            return (
+              <MarkdownImage src={src} alt={alt} agentId={agentId} {...props} />
+            );
           },
         }}
       >

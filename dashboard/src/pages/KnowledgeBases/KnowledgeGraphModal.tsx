@@ -12,16 +12,16 @@ import {
   App,
   Button,
   Empty,
-  Input,
   Modal,
   Popconfirm,
   Spin,
   Tag,
   Typography,
 } from "antd";
-import { RefreshCw, Search, Trash2, Waypoints } from "lucide-react";
+import { RefreshCw, Trash2, Waypoints } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
+import SearchField from "../../components/SearchField";
 
 import {
   knowledgeBasesApi,
@@ -611,17 +611,16 @@ export default function KnowledgeGraphModal({
         </div>
         {built ? (
           <div className={styles.actions}>
-            <Input
+            <SearchField
               className={styles.search}
-              allowClear
-              prefix={<Search size={14} />}
+              clearable
               placeholder={t("knowledgeBases.graphSearch")}
               value={searchDraft}
-              onChange={(event) => {
-                setSearchDraft(event.target.value);
-                if (!event.target.value) setSearch("");
+              onChange={(value) => {
+                setSearchDraft(value);
+                if (!value) setSearch("");
               }}
-              onPressEnter={() => setSearch(searchDraft.trim())}
+              onEnter={(value) => setSearch(value.trim())}
             />
             {canWrite ? (
               <Button

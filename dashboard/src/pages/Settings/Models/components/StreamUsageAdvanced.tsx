@@ -3,6 +3,8 @@ import { Button, Form, Switch } from "antd";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+import SmoothCollapse from "../../../../components/SmoothCollapse";
+
 /** Provider compatibility: live token counts via stream_options.include_usage. */
 export function StreamUsageAdvanced() {
   const { t } = useTranslation();
@@ -28,7 +30,7 @@ export function StreamUsageAdvanced() {
           {open ? t("models.hideCompatibility") : t("models.compatibility")}
         </Button>
       </div>
-      <div style={{ display: open ? undefined : "none" }}>
+      <SmoothCollapse open={open}>
         <Form.Item
           name="stream_usage"
           label={t("models.streamUsage")}
@@ -37,7 +39,7 @@ export function StreamUsageAdvanced() {
         >
           <Switch size="small" />
         </Form.Item>
-      </div>
+      </SmoothCollapse>
     </div>
   );
 }

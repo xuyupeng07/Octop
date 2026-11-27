@@ -3,6 +3,7 @@ import {
   agentAttachmentAccessUrl,
   agentMediaPreviewUrl,
   canonicalizeMediaApiUrl,
+  collectToolMediaFromToolData,
   isHostAbsoluteMediaPath,
   needsAuthBlobFetch,
   parseStructuredToolOutput,
@@ -56,6 +57,21 @@ describe("toMediaPreviewSource", () => {
     ).toBe("octop-logo.png");
     expect(
       toMediaPreviewSource("/generated/slide.png", { fromWorkspace: true }),
+    ).toBe("generated/slide.png");
+  });
+
+  it("collapses per-viewer workspace paths for workspace previews", () => {
+    expect(
+      toMediaPreviewSource(
+        "/Users/me/.octop/agents/.users/ED7N8B/4/generated/slide.png",
+        { agentId: "ED7N8B", fromWorkspace: true },
+      ),
+    ).toBe("generated/slide.png");
+    expect(
+      toMediaPreviewSource(
+        "/Users/me/.octop/agents/.users/ED7N8B/4/generated/slide.png",
+        { fromWorkspace: true },
+      ),
     ).toBe("generated/slide.png");
   });
 
@@ -200,5 +216,41 @@ describe("agentAttachmentAccessUrl", () => {
     expect(
       agentAttachmentAccessUrl("a1", "inbound/x.pdf", "application/pdf"),
     ).toContain("/workspace/download?");
+  });
+});
+
+describe("collectToolMediaFromToolData", () => {
+  it("does not turn an ls listing into chat media", () => {
+    const output =
+      "['/Users/me/.octop/agents/9G7MCD/AGENTS.md', '/Users/me/.octop/agents/9G7MCD/avatar.png', '/Users/me/.octop/agents/9G7MCD/outbound/']";
+    const media = collectToolMediaFromToolData(
+      { name: "ls", arguments: '{"path":"."}', output },
+      "9G7MCD",
+    );
+    expect(media.images).toEqual([]);
+    expect(media.videos).toEqual([]);
+    expect(media.files).toEqual([]);
+  });
+
+  it("keeps structured send_file_to_user deliveries", () => {
+    const media = collectToolMediaFromToolData(
+      {
+        name: "send_file_to_user",
+        arguments: '{"file_path":"outbound/brief.html"}',
+        output: JSON.stringify({
+          type: "file",
+          path: "outbound/brief.html",
+          filename: "brief.html",
+          source: {
+            type: "url",
+            url: "file:///Users/me/.octop/agents/9G7MCD/outbound/brief.html",
+            media_type: "text/html",
+          },
+        }),
+      },
+      "9G7MCD",
+    );
+    expect(media.files).toHaveLength(1);
+    expect(media.files[0].url).toContain("/workspace/download");
   });
 });

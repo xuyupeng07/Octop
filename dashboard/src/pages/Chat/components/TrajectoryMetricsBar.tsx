@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { type TrajectoryMetrics } from "../../../api/modules/trajectory";
+import { formatTokenCount } from "../../../utils/formatTokenCount";
 import { formatDurationMs, visibleMetrics } from "../utils/trajectoryModel";
 import styles from "./TrajectoryMetricsBar.module.less";
 
@@ -39,14 +40,6 @@ const METRIC_LABEL: Record<
     fallback: "Cache read",
   },
 };
-
-function formatTokenCount(value: number): string {
-  if (value >= 1000) {
-    const kilo = value / 1000;
-    return `${kilo >= 10 ? Math.round(kilo) : kilo.toFixed(1)}k`;
-  }
-  return String(Math.round(value));
-}
 
 function formatMetric(key: keyof TrajectoryMetrics, value: number): string {
   if (key === "cache_hit_ratio") {

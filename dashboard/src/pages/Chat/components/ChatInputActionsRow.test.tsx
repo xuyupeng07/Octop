@@ -81,6 +81,16 @@ describe("ChatInputActionsRow plus menu", () => {
     expect(screen.getByTestId("context-window-ring")).toBeInTheDocument();
   });
 
+  it("pins the upload action on the toolbar in compact panels", () => {
+    render(
+      <MemoryRouter>
+        <ChatInputActionsRow {...baseProps} isMobile showUploadButton />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByLabelText("Upload")).toBeInTheDocument();
+  });
+
   it("hides context usage for a managed expert", () => {
     render(
       <MemoryRouter>
@@ -214,7 +224,7 @@ describe("ChatInputActionsRow plus menu", () => {
               kind: "expert",
             },
           ]}
-          onInsertExpertMention={() => undefined}
+          onSelectExpert={() => undefined}
         />
       </MemoryRouter>,
     );
@@ -451,6 +461,53 @@ describe("ChatInputActionsRow plus menu", () => {
     expect(
       await screen.findByPlaceholderText("Search skills"),
     ).toBeInTheDocument();
+  });
+
+  it("counts skill chips pinned above the composer in the plus badge", () => {
+    render(
+      <MemoryRouter>
+        <ChatInputActionsRow
+          {...baseProps}
+          availableSkills={[
+            {
+              slug: "demo",
+              name: "Demo skill",
+              description: "A demo skill",
+              enabled: true,
+              kind: "builtin",
+            },
+          ]}
+          onInsertSkillCommand={vi.fn()}
+          composerSkillSlugs={["demo"]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("composer-plus")).toHaveTextContent("1");
+  });
+
+  it("adds the picked expert as a composer chip", async () => {
+    const expert = { agent_id: "a1", name: "分析师" };
+    const onSelectExpert = vi.fn();
+    render(
+      <MemoryRouter>
+        <ChatInputActionsRow
+          {...baseProps}
+          availableExperts={[expert]}
+          onSelectExpert={onSelectExpert}
+          composerExperts={[expert]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("composer-plus")).toHaveTextContent("1");
+
+    fireEvent.click(screen.getByTestId("composer-plus"));
+    fireEvent.click(await screen.findByText("chat.expertPicker"));
+    fireEvent.click(await screen.findByText("分析师"));
+    expect(onSelectExpert).toHaveBeenCalledWith(
+      expect.objectContaining({ agent_id: "a1" }),
+    );
   });
 });
 

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 
+import SmoothCollapse from "../../../../components/SmoothCollapse";
 import styles from "../index.module.less";
 
 /** Centered label with the chevron on its right, same pattern as expert「更多配置」. */
@@ -34,7 +35,7 @@ export function AcpSectionToggle({
           />
         </span>
       </button>
-      <div style={open ? undefined : { display: "none" }}>{children}</div>
+      <SmoothCollapse open={open}>{children}</SmoothCollapse>
     </div>
   );
 }

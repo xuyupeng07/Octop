@@ -533,3 +533,41 @@ async def files_mcp_delete(token: str = Query(...)) -> Response:
     if file_scope(token) is None:
         raise OctopError(ErrorCode.AUTH_FAILED, "invalid internal token")
     return Response(status_code=204)
+
+
+@router.post("/internal/mcp/company-context")
+async def company_context_mcp_post(
+    request: Request,
+    token: str = Query(...),
+    server: Any = Depends(get_server),
+) -> Response:
+    """Let a managed runner read and update the acting user's company context."""
+    from octop.infra.agents.acp.company_context_mcp import (
+        company_context_scope,
+        handle_company_context_mcp,
+    )
+
+    scope = company_context_scope(token)
+    if scope is None:
+        raise OctopError(ErrorCode.AUTH_FAILED, "invalid internal token")
+    body = await _mcp_body(request)
+    if str(body.get("method") or "") == "notifications/initialized":
+        return Response(status_code=202)
+    resp = await handle_company_context_mcp(body, root=server.paths.root, scope=scope)
+    return _mcp_json(request, body, resp, session_id=_mcp_session(request, body))
+
+
+@router.get("/internal/mcp/company-context")
+async def company_context_mcp_get(request: Request, token: str = Query(...)) -> Response:
+    from octop.infra.agents.acp.company_context_mcp import company_context_scope
+
+    return _mcp_keepalive(request, authorized=company_context_scope(token) is not None)
+
+
+@router.delete("/internal/mcp/company-context")
+async def company_context_mcp_delete(token: str = Query(...)) -> Response:
+    from octop.infra.agents.acp.company_context_mcp import company_context_scope
+
+    if company_context_scope(token) is None:
+        raise OctopError(ErrorCode.AUTH_FAILED, "invalid internal token")
+    return Response(status_code=204)

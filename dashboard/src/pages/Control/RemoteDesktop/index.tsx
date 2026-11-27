@@ -25,19 +25,20 @@ const TAB_ICONS = {
 export default function RemoteDesktopPage() {
   const { t } = useTranslation();
   const user = useCurrentUser();
-  const { mobileEnabled } = useServerCapabilities();
+  const { mobileEnabled, remoteDesktopEnabled } = useServerCapabilities();
 
   const isAllowed = useCallback(
     (tab: RemoteDesktopTab) => {
-      if (tab === "desktop") return userCan(user, "desktop");
+      if (tab === "desktop") {
+        return remoteDesktopEnabled && userCan(user, "desktop");
+      }
       return mobileEnabled && userCan(user, "mobile");
     },
-    [user, mobileEnabled],
+    [user, mobileEnabled, remoteDesktopEnabled],
   );
 
-  const defaultTab: RemoteDesktopTab = userCan(user, "desktop")
-    ? "desktop"
-    : "phone";
+  const defaultTab: RemoteDesktopTab =
+    remoteDesktopEnabled && userCan(user, "desktop") ? "desktop" : "phone";
 
   const { activeTab, handleTabChange, isMounted } = usePathTabs({
     basePath: "/remote-desktop",

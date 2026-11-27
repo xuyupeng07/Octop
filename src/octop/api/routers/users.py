@@ -49,6 +49,7 @@ class UserCreateBody(BaseModel):
     )
     display_name: str | None = None
     email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=32)
     permissions: list[str] = Field(default_factory=list)
     role_name: str | None = Field(default=None, max_length=64)
     workspace_root_dir: str | None = None
@@ -76,6 +77,7 @@ class UserPatchBody(BaseModel):
     )
     display_name: str | None = None
     email: str | None = Field(default=None, max_length=254)
+    phone: str | None = Field(default=None, max_length=32)
     disabled: bool | None = None
     permissions: list[str] | None = None
     role_name: str | None = Field(default=None, max_length=64)
@@ -149,6 +151,7 @@ def _row_to_dict(
         "role": r.role,
         "display_name": r.display_name,
         "email": r.email,
+        "phone": r.phone,
         "has_password": r.password_hash is not None,
         "sso_linked": r.sso_provider_id is not None and r.sso_subject is not None,
         "directory": bool(
@@ -310,13 +313,16 @@ def _assert_not_last_user_manager(
 async def list_permission_catalog(
     request: Request,
     _: User = Depends(current_user),
+    server: Any = Depends(get_server),
 ) -> list[dict[str, str]]:
     """Return all permissions, localized by Accept-Language, for the UI picker."""
     locale = resolve_request_locale(request)
+    # A hidden Remote Desktop surface must not be offered as a grant.
+    hidden_keys = set() if server.services.config.capabilities.remote_desktop else {"desktop"}
     items: list[dict[str, str]] = []
     zh = locale.startswith("zh")
     for key, p in PERMISSIONS.items():
-        if not p.assignable:
+        if not p.assignable or key in hidden_keys:
             continue
         labels = [(p.label_zh, p.label_en), *p.extra_tabs]
         for label_zh, label_en in labels:
@@ -404,6 +410,7 @@ async def create_user(
         role=role_id,
         display_name=body.display_name,
         email=body.email,
+        phone=body.phone,
         permissions=permissions,
         role_name=role_name,
         directory_provider_id=directory_provider_id,
@@ -603,6 +610,8 @@ async def patch_user(
         await server.user_manager.set_display_name(row.username, body.display_name)
     if "email" in body.model_fields_set:
         await server.user_manager.set_email(row.username, body.email)
+    if "phone" in body.model_fields_set:
+        await server.user_manager.set_phone(row.username, body.phone)
     if body.disabled is True:
         await server.user_manager.disable(row.username)
     elif body.disabled is False:

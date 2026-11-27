@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { usePageActivation } from "../../../hooks/usePageActivation";
 import { request } from "../../../api/request";
 import { providerApi } from "../../../api/modules/provider";
 import { preferencesApi } from "../../../api/modules/preferences";
@@ -200,6 +201,11 @@ export function useProviders(): UseProvidersResult {
   useEffect(() => {
     void fetchAll();
   }, [fetchAll]);
+
+  // The first load shows the full-page state; later visits refresh quietly.
+  usePageActivation(() => {
+    void fetchAll();
+  });
 
   return {
     providers,

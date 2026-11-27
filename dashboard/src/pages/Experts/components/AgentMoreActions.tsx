@@ -11,7 +11,10 @@ import {
   Wrench,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { MBTI_UI_ENABLED } from "../../../config/features";
+import {
+  AGENT_MEMORY_UI_ENABLED,
+  MBTI_UI_ENABLED,
+} from "../../../config/features";
 
 interface AgentMoreActionsProps {
   buttonClassName: string;
@@ -75,12 +78,16 @@ export default function AgentMoreActions({
             onClick: onMbti,
           },
         ]),
-    {
-      key: "memory",
-      icon: <Notebook size={14} />,
-      label: t("experts.memoryBtn"),
-      onClick: onMemory,
-    },
+    ...(AGENT_MEMORY_UI_ENABLED
+      ? [
+          {
+            key: "memory",
+            icon: <Notebook size={14} />,
+            label: t("experts.memoryBtn"),
+            onClick: onMemory,
+          },
+        ]
+      : []),
     {
       key: "channels",
       icon: <Waypoints size={14} />,

@@ -32,7 +32,7 @@ function Location() {
 function renderGuide(onClose = vi.fn()) {
   render(
     <MemoryRouter initialEntries={["/token-usage"]}>
-      <div data-nav-key="knowledge-bases">nav</div>
+      <div data-nav-key="resources">nav</div>
       <OnboardingGuide open onClose={onClose} />
       <Routes>
         <Route path="*" element={<Location />} />

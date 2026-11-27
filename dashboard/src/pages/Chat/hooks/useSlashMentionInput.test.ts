@@ -180,3 +180,69 @@ describe("useSlashMentionInput workspace files", () => {
     expect(setText).toHaveBeenCalledWith("@docs/api.md @notes/my file.md ");
   });
 });
+
+describe("useSlashMentionInput slash anywhere", () => {
+  function setup() {
+    return renderHook(() =>
+      useSlashMentionInput({
+        text: "",
+        setText: vi.fn(),
+        textareaRef: { current: null },
+        slashCommands: [stopCommand],
+        labelFor: (spec) => spec.label_en,
+        locale: "en",
+        availableExperts: [],
+        selectedConnectors: [],
+        onSend: vi.fn(),
+        onNewChat: vi.fn(),
+        onCancel: vi.fn(),
+        isStreaming: false,
+        onSubmitRef: { current: vi.fn() },
+      }),
+    );
+  }
+
+  it("opens the menu for a slash token on a later line", () => {
+    const { result } = setup();
+    act(() => {
+      result.current.handleTextChange("21312321\n/");
+    });
+    expect(result.current.slashMenuOpen).toBe(true);
+    expect(result.current.slashTokenQuery).toBe("");
+    expect(result.current.slashTokenStart).toBe(9);
+  });
+
+  it("filters by the token after the slash in running text", () => {
+    const { result } = setup();
+    act(() => {
+      result.current.handleTextChange("hello /st");
+    });
+    expect(result.current.slashMenuOpen).toBe(true);
+    expect(result.current.slashTokenQuery).toBe("st");
+    expect(result.current.slashMenuFlat.map((item) => item.command)).toContain(
+      "/stop",
+    );
+  });
+
+  it("opens for a slash token typed in the middle of a draft", () => {
+    const { result } = setup();
+    act(() => {
+      result.current.handleTextChange("hello /st world", 9);
+    });
+    expect(result.current.slashMenuOpen).toBe(true);
+    expect(result.current.slashTokenStart).toBe(6);
+    expect(result.current.slashTokenQuery).toBe("st");
+  });
+
+  it("closes when the slash token stops being at the caret", () => {
+    const { result } = setup();
+    act(() => {
+      result.current.handleTextChange("hello /");
+    });
+    expect(result.current.slashMenuOpen).toBe(true);
+    act(() => {
+      result.current.handleTextChange("hello");
+    });
+    expect(result.current.slashMenuOpen).toBe(false);
+  });
+});

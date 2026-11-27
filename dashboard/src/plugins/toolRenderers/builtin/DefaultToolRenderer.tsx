@@ -20,6 +20,7 @@ import {
   parseAcpPermissionPrompt,
 } from "../../../utils/parseAcpPermission";
 import { MessageFileCard } from "../../../pages/Chat/components/MessageFileCard";
+import SmoothCollapse from "../../../components/SmoothCollapse";
 import { parseKnowledgeCitations } from "../../../utils/parseKnowledgeCitations";
 import styles from "../../../pages/Chat/index.module.less";
 import type { ToolRenderProps } from "../types";
@@ -219,7 +220,7 @@ export function DefaultToolRenderer({
         </div>
       )}
 
-      {expanded && (
+      <SmoothCollapse open={expanded} unmountOnClose>
         <div className={styles.inlineToolDetails}>
           {toolData.arguments !== undefined && (
             <div className={styles.inlineToolSection}>
@@ -271,7 +272,7 @@ export function DefaultToolRenderer({
             </div>
           )}
         </div>
-      )}
+      </SmoothCollapse>
     </div>
   );
 }

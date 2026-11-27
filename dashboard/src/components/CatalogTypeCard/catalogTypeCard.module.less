@@ -1,41 +1,23 @@
+@import "../../styles/cardHover.mixin.less";
+
 .card {
-  background: var(--fn-bg-primary);
-  border: 2px solid var(--fn-card-border-normal);
-  border-radius: var(--fn-radius-lg);
+  #octop-card-shell();
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   cursor: pointer;
   position: relative;
-  transition:
-    border-color 0.2s,
-    background 0.2s,
-    transform 0.2s,
-    box-shadow 0.2s;
   outline: none;
 
   &:hover,
   &:focus-visible {
-    border-color: var(--catalog-accent, var(--fn-color-brand));
-    background: color-mix(
-      in srgb,
-      var(--catalog-accent, var(--fn-color-brand)) 4%,
-      var(--fn-bg-primary)
-    );
-    transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+    #octop-card-hover();
   }
 
   &:active {
     transform: translateY(0);
     transition-duration: 0.05s;
-  }
-
-  @media (max-width: 640px) {
-    &:hover {
-      transform: none;
-    }
   }
 }
 

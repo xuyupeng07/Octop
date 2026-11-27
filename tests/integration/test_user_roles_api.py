@@ -115,6 +115,7 @@ async def test_builtin_roles_invite_reads_role_at_redeem(env):
             "code": invite.json()["code"],
             "username": "invited_one",
             "password": "InvitePass12",
+            "phone": "13800138005",
         },
     )
     assert redeem.status_code == 200, redeem.text
@@ -185,6 +186,7 @@ async def test_redeem_fails_when_named_role_is_gone(env):
             "code": invite.json()["code"],
             "username": "missing_role",
             "password": "InvitePass12",
+            "phone": "13800138006",
         },
     )
     assert redeem.status_code == 409, redeem.text

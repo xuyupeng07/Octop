@@ -211,7 +211,9 @@ export default function AssistantTurnView({
   const usedBrowser = turnUsedBrowserTool(fullSplit);
   const showOpenBrowser = usedBrowser && !!onOpenBrowser;
   const usedFileTool = turnUsedFileTool(fullSplit);
-  const showEditFile = usedFileTool && !!onEditFile;
+  // The output list is the turn's closing summary: hold it until the reply
+  // stops streaming so it never pops in while the answer is still growing.
+  const showTurnOutputs = usedFileTool && !!onEditFile && !turnStreaming;
   const hasToolMedia =
     toolMedia.images.length > 0 ||
     toolMedia.videos.length > 0 ||
@@ -272,7 +274,7 @@ export default function AssistantTurnView({
     hasToolMedia ||
     knowledgeCitations.length > 0 ||
     showOpenBrowser ||
-    showEditFile;
+    showTurnOutputs;
   // A decision-only placeholder has no row yet. Rendering an empty turn
   // would shift the layout before the avatar and the first status settle.
   if (!hasVisibleTurn) return null;
@@ -372,12 +374,11 @@ export default function AssistantTurnView({
           </button>
         </div>
       )}
-      {showEditFile && (
+      {showTurnOutputs && (
         <div className={styles.turnInset}>
           <TurnFileChangeCard
             messages={messages}
             agentId={speakerAgentId}
-            streaming={turnStreaming}
             onOpenList={onEditFile}
           />
         </div>

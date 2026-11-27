@@ -4,6 +4,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import Markdown from "../../../components/Markdown/LazyMarkdown";
+import SmoothCollapse from "../../../components/SmoothCollapse";
 import type { DecisionNotice } from "../hooks/useChat";
 import type {
   AssistantTurnSplit,
@@ -125,7 +126,7 @@ export function DecisionToolRow({ notice }: { notice: DecisionNotice }) {
           )}
         />
       </button>
-      {expanded ? (
+      <SmoothCollapse open={expanded} unmountOnClose>
         <div className={styles.inlineToolDetails}>
           {notice.empty ? (
             <div className={styles.inlineToolSection}>
@@ -152,7 +153,7 @@ export function DecisionToolRow({ notice }: { notice: DecisionNotice }) {
             ))
           )}
         </div>
-      ) : null}
+      </SmoothCollapse>
     </div>
   );
 }
@@ -216,7 +217,7 @@ function ProcessThinkingBlock({
           )}
         />
       </button>
-      {open ? (
+      <SmoothCollapse open={open} unmountOnClose>
         <div className={styles.processThinkingItem}>
           <Markdown
             content={item.content}
@@ -224,10 +225,13 @@ function ProcessThinkingBlock({
             isStreaming={live}
           />
         </div>
-      ) : null}
+      </SmoothCollapse>
     </div>
   );
 }
+
+/** px of slack from the bottom that still counts as "reading the newest step" */
+const FOLLOW_BOTTOM_SLACK_PX = 24;
 
 interface AssistantProcessSummaryProps {
   /** Fold body: thinking + plain tools (pinned rich-UI tools excluded). */
@@ -331,7 +335,12 @@ function AssistantProcessSummary({
 }: AssistantProcessSummaryProps) {
   const { t } = useTranslation();
   const [collapseThinking] = useCollapseThinking(isTeam);
-  const [expanded, setExpanded] = useState(isStreaming && !collapseThinking);
+  // The answer message only exists once its first visible character lands, so
+  // it doubles as "the reply has started".
+  const answerStarted = split.answerMessage != null;
+  const [expanded, setExpanded] = useState(
+    isStreaming && !collapseThinking && !answerStarted,
+  );
   const prevStreaming = useRef(isStreaming);
   const prevCollapseThinking = useRef(collapseThinking);
   const { toolCount, thinkingCount } = useMemo(
@@ -385,6 +394,27 @@ function AssistantProcessSummary({
     }
   }, [isStreaming, collapseThinking]);
 
+  // Fold the instant the reply's first character lands — waiting for the whole
+  // stream leaves a wall of tool rows above the answer while it types out.
+  // One-shot: a user who reopens the fold mid-stream keeps it open.
+  const prevAnswerStarted = useRef(answerStarted);
+  useEffect(() => {
+    if (prevAnswerStarted.current === answerStarted) return;
+    prevAnswerStarted.current = answerStarted;
+    if (answerStarted && isStreaming) setExpanded(false);
+  }, [answerStarted, isStreaming]);
+
+  // The fold body is a capped scroll window (see .processSummaryBody), so new
+  // events no longer grow the transcript. Keep the newest row in view while
+  // the turn streams, but never fight a user who scrolled up inside the fold.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const followNewest = useRef(true);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !expanded || !isStreaming || !followNewest.current) return;
+    body.scrollTop = body.scrollHeight;
+  }, [expanded, isStreaming, split]);
+
   if (toolCount === 0 && thinkingCount === 0) {
     // While the reply is still coming in, a lone decision would paint its own
     // line and then jump into the tool fold. Wait until the turn settles.
@@ -405,6 +435,7 @@ function AssistantProcessSummary({
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
         aria-busy={liveHint ? true : undefined}
+        data-testid="process-summary-toggle"
       >
         <span className={styles.processSummaryText}>
           {liveHint ? (
@@ -428,8 +459,19 @@ function AssistantProcessSummary({
           )}
         />
       </button>
-      {expanded && (
-        <div className={styles.processSummaryBody}>
+      <SmoothCollapse open={expanded} unmountOnClose>
+        <div
+          ref={bodyRef}
+          className={styles.processSummaryBody}
+          data-testid="process-summary-body"
+          onScroll={() => {
+            const body = bodyRef.current;
+            if (!body) return;
+            followNewest.current =
+              body.scrollHeight - body.scrollTop - body.clientHeight <=
+              FOLLOW_BOTTOM_SLACK_PX;
+          }}
+        >
           {split.processSteps.map((step, idx) =>
             step.kind === "decision" ? (
               <DecisionToolRow key="decision" notice={step.notice} />
@@ -456,7 +498,7 @@ function AssistantProcessSummary({
             ),
           )}
         </div>
-      )}
+      </SmoothCollapse>
     </div>
   );
 }

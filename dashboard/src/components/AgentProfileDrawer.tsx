@@ -457,7 +457,7 @@ export default function AgentProfileDrawer({
                                 background: `${accent}1a`,
                                 width: 44,
                                 height: 44,
-                                borderRadius: 12,
+                                borderRadius: "50%",
                               }}
                             >
                               <ExpertIcon

@@ -19,7 +19,15 @@ export interface Session {
   updatedAt: string | null;
   channelType: string;
   isActive?: boolean;
-  hasActivity?: boolean;
+  /**
+   * Whether this thread holds at least one message.
+   *
+   * Server truth via ``has_messages`` (counted by the backend, false only when
+   * it can prove the thread is empty); servers that predate the field fall back
+   * to title / last_active metadata. Never re-derive it from a title alone:
+   * empty threads can keep both.
+   */
+  hasMessages: boolean;
   pinned?: boolean;
   modelRef?: string | null;
   reasoningMode?: "auto" | "enabled" | "disabled" | null;
@@ -65,8 +73,13 @@ export function toSession(row: {
   contributed?: boolean;
   owned?: boolean;
 }): Session {
-  const hasActivity =
-    Boolean(row.has_messages) || Boolean(row.title) || row.last_active > 0;
+  // ``has_messages`` is the server's own count-backed answer: a thread can keep
+  // a title (and a bumped ``last_active``) while holding no message at all, so
+  // the metadata fallback is only for servers that predate the field.
+  const hasMessages =
+    typeof row.has_messages === "boolean"
+      ? row.has_messages
+      : Boolean(row.title) || row.last_active > 0;
   // Match backend list order: empty threads (last_active=0) sort by created_at.
   const sortTs =
     row.last_active > 0
@@ -81,7 +94,7 @@ export function toSession(row: {
     updatedAt: sortTs > 0 ? new Date(sortTs * 1000).toISOString() : null,
     channelType: row.channel_type ?? "dashboard",
     isActive: row.is_active ?? false,
-    hasActivity,
+    hasMessages,
     pinned: Boolean(row.pinned),
     modelRef: row.model_ref ?? null,
     reasoningMode: row.reasoning_mode ?? null,
@@ -130,8 +143,8 @@ export function pickPreferredSession(sessions: Session[]): Session | null {
   if (sessions.length === 0) return null;
   return (
     sessions.find((s) => s.isActive) ??
-    sessions.find((s) => s.hasActivity && s.name !== "New Chat") ??
-    sessions.find((s) => s.hasActivity) ??
+    sessions.find((s) => s.hasMessages && s.name !== "New Chat") ??
+    sessions.find((s) => s.hasMessages) ??
     sessions.find((s) => s.name !== "New Chat") ??
     sessions[0]
   );
@@ -372,11 +385,21 @@ function applySessionPage(
   agentId: string,
   activeThreadId?: string,
 ) {
+  // A just-created thread has last_active=0 until its first turn finishes, so a
+  // list refresh mid-turn can omit it. The expert folder always appends the open
+  // thread; keep it here as well so the recent feed and the folder stay in sync.
+  const active =
+    activeThreadId != null
+      ? allSessions.find((session) => session.id === activeThreadId) ??
+        _sessions.find((session) => session.id === activeThreadId)
+      : undefined;
+  const merged =
+    active && !allSessions.some((session) => session.id === active.id)
+      ? sortSessions([active, ...allSessions])
+      : allSessions;
   _loadedLimitByAgent.set(agentId, limit);
   _hasMore = hasMore;
-  setModuleSessions(
-    visibleSessionsForAgent(allSessions, agentId, activeThreadId),
-  );
+  setModuleSessions(visibleSessionsForAgent(merged, agentId, activeThreadId));
 }
 
 function setModuleLoadingMore(value: boolean) {
@@ -600,6 +623,7 @@ export function useSessions(agentId: string | null) {
         threadId: "",
         updatedAt: null,
         channelType: "dashboard",
+        hasMessages: false,
       };
       return { session: empty, resolvedId: Promise.resolve("") };
     }
@@ -609,6 +633,7 @@ export function useSessions(agentId: string | null) {
       threadId: "",
       updatedAt: new Date().toISOString(),
       channelType: "dashboard",
+      hasMessages: false,
     };
     setModuleSessions((prev) => sortSessions([placeholder, ...prev]));
     const resolvedId = octopThreadsApi

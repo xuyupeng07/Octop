@@ -1008,7 +1008,10 @@ export default function BridgeSettingsPanel({
   const [searchParams, setSearchParams] = useSearchParams();
   const isMobile = useIsMobile();
   const { refresh: refreshAgents } = useAgent();
-  const { viewMode, setViewMode, showCardView } = useCardTableView("card");
+  const { viewMode, setViewMode, showCardView } = useCardTableView(
+    "card",
+    "octop:bridge:view",
+  );
   const { toggleReveal, isRevealed } = useBridgePeerPrivacy();
   const privacy = useMemo<BridgePrivacy>(
     () => ({ hidePeerInfo: true, isRevealed }),

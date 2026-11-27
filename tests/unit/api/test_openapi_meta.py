@@ -33,5 +33,12 @@ async def test_openapi_has_bearer_security_and_descriptions(tmp_octop_home: Path
         for key in ("memory_capture_enabled", "memory_recall_inject_enabled"):
             assert {"type": "boolean"} in properties[key]["anyOf"]
             assert properties[key]["description"]
+        company = spec["paths"]["/api/company-context"]["get"]
+        assert company["summary"] == "Read the current user's company context"
+        company_settings = spec["paths"]["/api/company-context/settings"]["put"]
+        assert company_settings["summary"] == "Enable or disable company context injection"
+        assert spec["paths"]["/api/company-context/{key}"]["put"]["summary"] == (
+            "Update one company context file"
+        )
     finally:
         await srv.stop()

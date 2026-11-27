@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  Button,
-  Collapse,
-  Drawer,
-  Empty,
-  Skeleton,
-  Tooltip,
-} from "antd";
-import { ArrowUp, Clock3, Download, Wrench } from "lucide-react";
+import { Alert, Button, Drawer, Empty } from "antd";
+import { ArrowUp, Clock3, Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import {
@@ -18,9 +10,9 @@ import {
   type AdminConversationFacetUser,
   type AdminConversationMessage,
   type AdminConversationTurn,
-  type AdminMessageBlock,
 } from "../../../api/modules/adminConversations";
 import LazyMarkdown from "../../../components/Markdown/LazyMarkdown";
+import { TranscriptSkeleton } from "../../../components/PageSkeleton/skeletons/admin";
 import { useIsMobile } from "../../../hooks/useIsMobile";
 import { useServerTimezone } from "../../../hooks/useServerTimezone";
 import { message } from "../../../utils/antdMessage";
@@ -30,6 +22,7 @@ import {
 } from "../../../utils/formatMessageTime";
 import { saveBlobAsFile } from "../../../utils/saveBlobAsFile";
 import { statusLabelKey } from "./status";
+import { isAssistantRole, replyTexts, shouldShowMessage } from "./transcript";
 import {
   ChannelPill,
   ExpertAvatar,
@@ -42,8 +35,6 @@ import {
 import styles from "./index.module.less";
 
 const DETAIL_PAGE_SIZE = 50;
-const TOOL_PREVIEW_CHARS = 1_200;
-const TOOL_RESULT_CHARS = 4_000;
 
 interface Props {
   threadId: string | null;
@@ -60,28 +51,11 @@ interface TurnGroup {
   entries: AdminConversationMessage[];
 }
 
-function clipText(value: unknown, limit: number): string {
-  const text =
-    typeof value === "string"
-      ? value
-      : value === undefined || value === null
-      ? ""
-      : JSON.stringify(value, null, 2);
-  if (text.length <= limit) return text;
-  return `${text.slice(0, limit)}…`;
-}
-
 function safeFilename(value: string): string {
   return value
     .replace(/[\\/:*?"<>|]+/g, "_")
     .trim()
     .slice(0, 60);
-}
-
-function roleKind(role: string): "user" | "assistant" | "tool" {
-  if (role === "assistant" || role === "ai") return "assistant";
-  if (role === "tool") return "tool";
-  return "user";
 }
 
 function mergeTurns(
@@ -102,6 +76,7 @@ function groupMessages(
   const groups: TurnGroup[] = [];
   let current: TurnGroup | null = null;
   for (const entry of messages) {
+    if (!shouldShowMessage(entry)) continue;
     if (current === null || current.index !== entry.turn_index) {
       current = {
         key: `turn-${entry.turn_index}-${entry.seq}`,
@@ -114,87 +89,6 @@ function groupMessages(
     current.entries.push(entry);
   }
   return groups;
-}
-
-function MessageBlocks({ blocks }: { blocks: AdminMessageBlock[] }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      {blocks.map((block, index) => {
-        if (block.type === "text") {
-          return (
-            <div key={`text-${index}`} className={styles.textBlock}>
-              <LazyMarkdown content={block.text ?? ""} />
-            </div>
-          );
-        }
-        if (block.type === "thinking") {
-          return (
-            <Collapse
-              key={`thinking-${index}`}
-              ghost
-              size="small"
-              className={styles.collapse}
-              items={[
-                {
-                  key: "thinking",
-                  label: (
-                    <span className={styles.collapseLabel}>
-                      {t("adminUsage.thinking")}
-                    </span>
-                  ),
-                  children: (
-                    <pre className={styles.pre}>{block.thinking ?? ""}</pre>
-                  ),
-                },
-              ]}
-            />
-          );
-        }
-        if (block.type === "tool_use") {
-          const preview = clipText(block.input ?? {}, TOOL_PREVIEW_CHARS);
-          return (
-            <div key={`tool-use-${index}`} className={styles.toolUseRow}>
-              <span className={styles.toolIcon}>
-                <Wrench size={12} />
-              </span>
-              <span className={styles.toolName}>{block.name || "tool"}</span>
-              <Tooltip title={<pre className={styles.toolTip}>{preview}</pre>}>
-                <code className={styles.toolCode}>{preview}</code>
-              </Tooltip>
-            </div>
-          );
-        }
-        if (block.type === "tool_result") {
-          return (
-            <Collapse
-              key={`tool-result-${index}`}
-              ghost
-              size="small"
-              className={styles.collapse}
-              items={[
-                {
-                  key: "result",
-                  label: (
-                    <span className={styles.collapseLabel}>
-                      {t("adminUsage.toolResult")}
-                      {block.name ? ` · ${String(block.name)}` : ""}
-                    </span>
-                  ),
-                  children: (
-                    <pre className={styles.pre}>
-                      {clipText(block.output ?? "", TOOL_RESULT_CHARS)}
-                    </pre>
-                  ),
-                },
-              ]}
-            />
-          );
-        }
-        return null;
-      })}
-    </>
-  );
 }
 
 function MessageRow({
@@ -213,26 +107,25 @@ function MessageRow({
   agentName?: string;
 }) {
   const { t } = useTranslation();
-  const kind = roleKind(entry.role);
-  const speaker =
-    kind === "user"
-      ? userName || t("adminUsage.roleUser")
-      : kind === "assistant"
-      ? agentName || t("adminUsage.roleAssistant")
-      : t("adminUsage.roleTool");
+  const assistant = isAssistantRole(entry.role);
+  const speaker = assistant
+    ? agentName || t("adminUsage.roleAssistant")
+    : userName || t("adminUsage.roleUser");
+  const texts = replyTexts(entry);
   const attachments = Array.isArray(entry.inbound_attachments)
     ? entry.inbound_attachments
     : [];
   return (
-    <div className={cx(styles.msg, styles[`msg_${kind}`])}>
-      {kind === "user" ? (
-        <UserAvatar user={user} size="small" />
-      ) : kind === "assistant" ? (
+    <div
+      className={cx(
+        styles.msg,
+        assistant ? styles.msg_assistant : styles.msg_user,
+      )}
+    >
+      {assistant ? (
         <ExpertAvatar agent={expert} size={28} />
       ) : (
-        <span className={cx(styles.msgAvatar, styles.msgAvatar_tool)}>
-          <Wrench size={14} />
-        </span>
+        <UserAvatar user={user} size="small" />
       )}
       <div className={styles.msgBody}>
         <div className={styles.msgHead}>
@@ -240,7 +133,7 @@ function MessageRow({
           <span className={styles.msgTime}>
             {formatMessageTime(entry.timestamp ?? 0, timeZone)}
           </span>
-          {kind === "assistant" && entry.duration_ms !== undefined ? (
+          {assistant && entry.duration_ms !== undefined ? (
             <span className={styles.msgChip}>
               <Clock3 size={11} />
               {formatDuration(entry.duration_ms)}
@@ -253,7 +146,11 @@ function MessageRow({
           ) : null}
         </div>
         <div className={styles.msgContent}>
-          <MessageBlocks blocks={entry.content || []} />
+          {texts.map((text, index) => (
+            <div key={`text-${index}`} className={styles.textBlock}>
+              <LazyMarkdown content={text} />
+            </div>
+          ))}
         </div>
         {attachments.length > 0 ? (
           <div className={styles.attachmentRow}>
@@ -317,12 +214,6 @@ function TurnCard({
                 {model}
               </span>
             ))}
-            {turn.tool_call_count > 0 ? (
-              <span className={styles.turnChip}>
-                <Wrench size={11} />
-                {turn.tool_call_count}
-              </span>
-            ) : null}
             <span
               className={cx(
                 styles.turnState,
@@ -500,7 +391,7 @@ export default function ConversationDrawer({
     >
       {loading ? (
         <div className={styles.drawerLoading}>
-          <Skeleton active paragraph={{ rows: 6 }} />
+          <TranscriptSkeleton />
         </div>
       ) : error ? (
         <Alert type="error" showIcon message={error} />

@@ -1,6 +1,6 @@
 /** Client-side helpers mirroring backend ``user_has_permission``. */
 
-import { MBTI_UI_ENABLED } from "../config/features";
+import { AGENT_MEMORY_UI_ENABLED, MBTI_UI_ENABLED } from "../config/features";
 
 export type PermissionHolder = {
   role: "admin" | "user" | string;
@@ -26,7 +26,7 @@ export const PERM = {
     "tools",
     "agent_plugins",
     ...(MBTI_UI_ENABLED ? ["mbti"] : []),
-    "memory",
+    ...(AGENT_MEMORY_UI_ENABLED ? ["memory"] : []),
   ],
   channels: ["channels"],
   connectors: ["connector_enabled", "connector_builtin", "connector_custom"],
@@ -80,6 +80,17 @@ export const PERM = {
     "app_config",
   ],
   experts: ["experts"],
+  /** Merged 专家与资源 entry: any of its sections grants the sidebar item. */
+  resources: [
+    "experts",
+    "connector_enabled",
+    "connector_builtin",
+    "connector_custom",
+    "skill_packages",
+    "knowledge_bases",
+    "knowledge_settings",
+    "tasks",
+  ],
   tasks: ["tasks"],
   tokenUsage: ["token_usage"],
 } as const satisfies Record<string, readonly string[]>;
@@ -107,6 +118,8 @@ export const PLUGIN_TAB_PERMISSIONS = {
 } as const;
 
 export const NAV_PERMISSIONS = {
+  resources: PERM.resources,
+  "company-context": PERM.experts,
   experts: PERM.experts,
   tasks: PERM.tasks,
   "token-usage": PERM.tokenUsage,
@@ -251,6 +264,12 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
     return PERM.channels;
   }
   if (
+    pathname === "/company-context" ||
+    pathname.startsWith("/company-context/")
+  ) {
+    return PERM.experts;
+  }
+  if (
     pathname === "/personalization" ||
     pathname.startsWith("/personalization/") ||
     pathname === "/skills" ||
@@ -258,7 +277,7 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
     pathname === "/mbti" ||
     pathname === "/memory"
   ) {
-    const tab =
+    const requestedTab =
       pathname === "/skills"
         ? "skills"
         : pathname === "/subagents"
@@ -268,6 +287,10 @@ export function pathPermissionKeys(pathname: string): PermissionKeys | null {
         : pathname === "/memory"
         ? "memory"
         : pathname.split("/")[2] ?? "";
+    const tab =
+      requestedTab === "memory" && !AGENT_MEMORY_UI_ENABLED
+        ? "skills"
+        : requestedTab;
     const key =
       PERSONALIZATION_TAB_PERMISSIONS[
         tab as keyof typeof PERSONALIZATION_TAB_PERMISSIONS

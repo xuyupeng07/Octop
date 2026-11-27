@@ -7,7 +7,8 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { setActiveAgentId } from "../api/request";
+import { queryCacheKey, setActiveAgentId } from "../api/request";
+import { getQuerySnapshot } from "../api/queryCache";
 import { agentApi as legacyAgentApi } from "../api/modules/agent";
 import { useCurrentUser } from "../hooks/useCurrentUser";
 import type { AgentRuntimeApiFields } from "../utils/agentRuntimeConfig";
@@ -271,7 +272,10 @@ interface FetchAgentsResult {
  * falls back to a direct request if the legacy module hasn't been
  * regenerated yet.
  */
-async function fetchAgents(includeBridge: boolean): Promise<FetchAgentsResult> {
+async function fetchAgents(
+  includeBridge: boolean,
+  force = true,
+): Promise<FetchAgentsResult> {
   const candidate = legacyAgentApi as Partial<ListAgentsResponse> &
     Record<string, unknown>;
   let local: OctopAgent[] = [];
@@ -280,7 +284,10 @@ async function fetchAgents(includeBridge: boolean): Promise<FetchAgentsResult> {
   } else {
     // Direct fallback so 14.3 doesn't depend on 14.6's API module rewrite.
     const { request } = await import("../api/request");
-    local = await request<OctopAgent[]>("/agents");
+    local = await request<OctopAgent[]>(
+      "/agents",
+      force ? { cache: "no-store" } : undefined,
+    );
   }
   const { remote, liveConnectionIds, resolvedConnectionIds } = includeBridge
     ? await fetchBridgeShadowAgents()
@@ -453,9 +460,13 @@ export function mapBridgeAgent(
 export function AgentProvider({ children }: { children: ReactNode }) {
   const user = useCurrentUser();
   const includeBridge = userCan(user, "bridge");
-  const [agents, setAgents] = useState<OctopAgent[]>([]);
+  // Seed from the read cache so a reload paints the agent list immediately.
+  const cachedAgents = getQuerySnapshot<OctopAgent[]>(queryCacheKey("/agents"));
+  const [agents, setAgents] = useState<OctopAgent[]>(
+    () => cachedAgents.data ?? [],
+  );
   const [activeAgentId, setActiveAgentIdState] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedAgents.hasData);
   const [error, setError] = useState<string | null>(null);
 
   const persistAndApply = useCallback((id: string | null) => {
@@ -483,7 +494,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
           agents: list,
           liveConnectionIds,
           resolvedConnectionIds,
-        } = await fetchAgents(includeBridge);
+        } = await fetchAgents(includeBridge, options?.force !== false);
         // Only update state when content actually changed, to prevent
         // unnecessary re-renders of every component subscribed to this context
         // (the chat page polls every 10 s to refresh unread badges).
@@ -530,13 +541,14 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   // provider sits inside AuthGuard so by the time we mount, the JWT is
   // already in localStorage.
   useEffect(() => {
-    void refresh();
+    // First mount may paint from the read cache; revalidate in the background.
+    void refresh({ force: false });
   }, [refresh]);
 
   // Re-sync agent runtime state when the user returns to the tab (e.g. after
   // stopping an expert on another page).
   useEffect(() => {
-    const onFocus = () => void refresh({ silent: true });
+    const onFocus = () => void refresh({ silent: true, force: true });
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);

@@ -19,13 +19,13 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Search,
   Trash2,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import { ResizableTable } from "@/components/ResizableTable";
 import { TextAssistBar } from "@/components/TextAssistBar";
+import SearchField from "@/components/SearchField";
 import { message } from "@/utils/antdMessage";
 import { request } from "../../../api/request";
 import {
@@ -297,7 +297,10 @@ function MemberFaces({
 export default function GroupsPanel() {
   const { t } = useTranslation();
   const timeZone = useServerTimezone();
-  const { viewMode, setViewMode, showCardView } = useCardTableView("table");
+  const { viewMode, setViewMode, showCardView } = useCardTableView(
+    "table",
+    "octop:admin-groups:view",
+  );
   const [rows, setRows] = useState<UserGroup[]>([]);
   const [users, setUsers] = useState<Account[]>([]);
   const [loading, setLoading] = useState(false);
@@ -473,11 +476,10 @@ export default function GroupsPanel() {
         </div>
         <div className={styles.roleToolbar}>
           <div className={styles.userSearchRow}>
-            <Input
-              allowClear
-              prefix={<Search size={14} />}
+            <SearchField
+              clearable
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={setQuery}
               placeholder={t("adminUsers.groupSearchPlaceholder")}
               className={styles.userSearch}
             />

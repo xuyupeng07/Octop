@@ -235,6 +235,12 @@ class MobileCapabilitiesResponse(BaseModel):
 
 class CapabilitiesResponse(BaseModel):
     mobile: MobileCapabilitiesResponse
+    remote_desktop: bool = Field(
+        description="Whether the Remote Desktop page and its API are enabled on this host."
+    )
+    agent_collab: bool = Field(
+        description="Whether the Agent collaboration (ACP) page and its API are enabled on this host."
+    )
 
 
 @router.get(
@@ -251,7 +257,9 @@ async def get_capabilities(
     cfg: OctopConfig = server.services.config
     cap = cfg.capabilities.mobile
     return CapabilitiesResponse(
-        mobile=MobileCapabilitiesResponse(enabled=cap.enabled, backend=cap.backend)
+        mobile=MobileCapabilitiesResponse(enabled=cap.enabled, backend=cap.backend),
+        remote_desktop=cfg.capabilities.remote_desktop,
+        agent_collab=cfg.capabilities.agent_collab,
     )
 
 

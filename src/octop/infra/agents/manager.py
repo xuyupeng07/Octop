@@ -61,6 +61,8 @@ from octop.infra.agents.memory.scope_settings import (
     merge_memory_scope,
 )
 from octop.infra.agents.memory.slim import MemorySlimCoordinator
+from octop.infra.agents.memory_runtime_policy import install_memory_read_block
+from octop.infra.agents.prompt_rules import with_deliverable_markdown_rules
 from octop.infra.agents.providers import HostModelFactory, ProviderStore, sync_providers_to_harness
 from octop.infra.agents.providers.health import ModelHealthRegistry
 from octop.infra.agents.security import SecuritySettingsStore, ToolGuardRulesStore
@@ -83,6 +85,7 @@ from octop.infra.agents.settings.media_generation import (
     MediaGenerationSettingsStore,
     MediaProviderUpdate,
 )
+from octop.infra.agents.settings.memory_switch import AGENT_MEMORY_ENABLED
 from octop.infra.agents.settings.profile import (
     dump_id_list,
     dumps_config,
@@ -502,6 +505,7 @@ class AgentCreateSpec:
     skill_package_ids: list[str] | None = None
     published_expert_id: str | None = None
     welcome_message: str | None = None
+    greeting: str | None = None
     knowledge_base_ids: list[str] | None = None
     mcp_servers: list[str] | None = None
     runtime_config: dict[str, Any] = field(default_factory=dict)
@@ -600,6 +604,7 @@ class AgentManager:
         expert_catalog: ExpertCatalog | None = None,
         plugin_manager: PluginManager | None = None,
     ) -> None:
+        install_memory_read_block()
         self._repos = repos
         self._paths = paths
         from octop.config import OctopConfig as _OctopConfig  # noqa: PLC0415
@@ -1064,6 +1069,7 @@ class AgentManager:
                     if spec.welcome_message is not None
                     else profile.get("welcome_message")
                 ),
+                greeting=spec.greeting,
                 knowledge_base_ids=knowledge_ids_json,
                 mcp_servers=mcp_servers_json,
                 kind=kind,
@@ -1970,13 +1976,14 @@ class AgentManager:
                 )
                 # Project the account-level profile before the first turn and
                 # rebuild the graph so its memory middleware starts from it.
-                with suppress(Exception):
-                    await project_account_profile(
-                        entry.agent.workspace,
-                        users_dir=self._paths.users_dir,
-                        user_id=scope.user_id,
-                    )
-                    entry.agent._init_graph()
+                if AGENT_MEMORY_ENABLED:
+                    with suppress(Exception):
+                        await project_account_profile(
+                            entry.agent.workspace,
+                            users_dir=self._paths.users_dir,
+                            user_id=scope.user_id,
+                        )
+                        entry.agent._init_graph()
             except Exception as exc:
                 logger.exception(
                     "Failed to start viewer workspace agent=%s user=%s",
@@ -2063,6 +2070,34 @@ class AgentManager:
             users_dir=self._paths.users_dir,
             user_id=user_id,
         )
+
+    async def sync_company_context(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None = None,
+    ) -> None:
+        """Mirror the canonical company context into this agent's workspace."""
+        from octop.infra.company_context.sync import (  # noqa: PLC0415
+            sync_company_context_workspace,
+        )
+
+        user_id = self._profile_user_id(agent_id, viewer_user_id)
+        workspace = self.workspace_for_agent(agent_id, viewer_user_id)
+        if user_id is None or workspace is None:
+            return
+        await sync_company_context_workspace(
+            workspace,
+            root=self._paths.root,
+            user_id=user_id,
+        )
+
+    async def capture_company_context(
+        self,
+        agent_id: str,
+        viewer_user_id: int | None = None,
+    ) -> None:
+        """Capture the workspace's company context folder into the canonical copy."""
+        await self.sync_company_context(agent_id, viewer_user_id)
 
     def _memory_document_lock(self, agent_id: str, viewer_user_id: int | None) -> asyncio.Lock:
         key = (agent_id, viewer_user_id)
@@ -2290,9 +2325,10 @@ class AgentManager:
     ) -> None:
         """Replace the thread memory snapshot before the next model call.
 
-        DeepAgents loads USER.md/MEMORY.md once per thread.  Updating the files
-        alone would only affect a *new* session.  Writing ``memory_contents``
-        into the existing checkpoint makes the next turn see the fresh files.
+        DeepAgents loads the workspace context files once per thread.  Updating
+        the files alone would only affect a *new* session.  Writing
+        ``memory_contents`` into the existing checkpoint makes the next turn see
+        the fresh files.
         """
         if not thread_id or self._harness_manager is None:
             return
@@ -2304,7 +2340,11 @@ class AgentManager:
         graph = getattr(agent, "graph", None)
         if workspace is None or graph is None:
             return
-        names = ("AGENTS.md", "MEMORY.md", "USER.md", "SOUL.md")
+        names = (
+            ("AGENTS.md", "SOUL.md")
+            if not AGENT_MEMORY_ENABLED
+            else ("AGENTS.md", "MEMORY.md", "USER.md", "SOUL.md")
+        )
         sources = workspace.memory_paths(names, include_missing=True)
         contents: dict[str, str] = {}
         for name, source in zip(names, sources, strict=True):
@@ -2983,6 +3023,30 @@ class AgentManager:
             return await self.ensure_viewer_runtime(agent_id, int(user_id))
         return str(getattr(self, "_thread_runtimes", {}).get((agent_id, thread_id), agent_id))
 
+    def _mark_company_context_writer(
+        self,
+        req: dict[str, Any],
+        thread_id: str,
+    ) -> None:
+        """Flag a turn started from the company-context AI writer surface.
+
+        Native experts read the flag in ``CompanyContextMiddleware``; managed
+        ACP experts read it while attaching their prompt note.  The flag is
+        per-turn, so a normal chat never gets the writer instructions.
+        """
+        if not thread_id:
+            return
+        repos = getattr(self, "_repos", None)
+        thread_repo = getattr(repos, "thread_repo", None) if repos is not None else None
+        if thread_repo is None:
+            return
+        row = thread_repo.get(thread_id)
+        if row is None or str(getattr(row, "channel_type", "") or "") != "company_context":
+            return
+        configurable = dict(req.get("configurable") or {})
+        configurable["company_context_writer"] = True
+        req["configurable"] = configurable
+
     async def stream(self, agent_id: str, request: dict[str, Any]) -> AsyncIterator[Any]:
         """Stream harness chunks (Langfuse tracing handled inside octop-harness)."""
         if self._harness_manager is None:
@@ -3012,11 +3076,22 @@ class AgentManager:
                 # Account USER.md is canonical; project it before the turn and
                 # refresh the thread's memory snapshot so an edit made in the
                 # previous turn is visible now, not only in a new session.
-                with suppress(Exception):
-                    await self.sync_account_profile(agent_id, viewer_id)
+                # Per-agent memory documents are read-blocked when structured
+                # memory is off; skip their projection/capture entirely.
+                if AGENT_MEMORY_ENABLED:
+                    with suppress(Exception):
+                        await self.sync_account_profile(agent_id, viewer_id)
                 with suppress(Exception):
                     await self._refresh_thread_memory(runtime_key, thread_id)
+                with suppress(Exception):
+                    await self._refresh_thread_memory(runtime_key, thread_id)
+                with suppress(Exception):
+                    await self.sync_company_context(agent_id, viewer_id)
                 req = self._prepare_stream_request(agent_id, request)
+                self._mark_company_context_writer(
+                    req,
+                    thread_id_from_request(req) or thread_id,
+                )
                 await attach_managed_turn(self, agent_id, req)
                 with (
                     hitl_thread_scope(thread_id_from_request(req)),
@@ -3032,8 +3107,13 @@ class AgentManager:
                 if runtime_key == agent_id:
                     self._apply_pending_bootstrap_graph_refresh(agent_id)
         finally:
+            # Push files the agent added/edited in the shared `企业上下文/`
+            # workspace folder back to the canonical directory the page reads.
             with suppress(Exception):
-                await self.capture_account_profile(agent_id, viewer_id)
+                await self.capture_company_context(agent_id, viewer_id)
+            if AGENT_MEMORY_ENABLED:
+                with suppress(Exception):
+                    await self.capture_account_profile(agent_id, viewer_id)
             # Keep the always-loaded documents current even when the model
             # forgot to edit them.  A failure here must never fail the reply.
             with suppress(Exception):
@@ -3090,6 +3170,7 @@ class AgentManager:
             thread_id = str(req.get("thread_id") or thread_id_from_request(req) or "")
             if thread_id:
                 self._thread_runtimes[(agent_id, thread_id)] = runtime_key
+            self._mark_company_context_writer(req, thread_id)
             await attach_managed_turn(self, agent_id, req)
             with (
                 hitl_thread_scope(thread_id_from_request(req)),
@@ -4806,7 +4887,11 @@ class AgentManager:
                     init_workspace=seed_workspace,
                 )
                 await self._post_start_agent(row, entry.agent, cfg, user_display=user_display)
-                if row.user_id is not None and getattr(row, "kind", None) != "managed":
+                if (
+                    AGENT_MEMORY_ENABLED
+                    and row.user_id is not None
+                    and getattr(row, "kind", None) != "managed"
+                ):
                     with suppress(Exception):
                         await project_account_profile(
                             entry.agent.workspace,
@@ -4926,7 +5011,10 @@ class AgentManager:
             def _on_bootstrap_complete() -> None:
                 self._bootstrap_known[agent_id] = True
                 if scoped_runtime is not None:
-                    agent._config.system_prompt = row.system_prompt
+                    agent._config.system_prompt = self._runtime_system_prompt(
+                        row.system_prompt,
+                        agent._config.language,
+                    )
                     if agent._config.memory == ():
                         agent._config.memory = None
                     self._scoped_bootstrap_refresh.add(scoped_runtime)
@@ -4935,12 +5023,31 @@ class AgentManager:
 
             agent.on_bootstrap_complete = _on_bootstrap_complete
 
+        # Materialize the shared company-context folder at start so a page
+        # opened before the first turn already sees legacy root-level files and
+        # every expert can edit the same user-owned context.
+        context_user_id = self._profile_user_id(row.agent_id, viewer_user_id)
+        if context_user_id is not None:
+            from octop.infra.company_context.sync import (  # noqa: PLC0415
+                sync_company_context_workspace,
+            )
+
+            with suppress(Exception):
+                await sync_company_context_workspace(
+                    agent.workspace,
+                    root=self._paths.root,
+                    user_id=context_user_id,
+                )
+
     def _mark_bootstrap_graph_refresh_pending(self, agent_id: str, agent: HarnessAgent) -> None:
         """Record DB-backed config updates; graph rebuild runs on the next turn."""
         row = self._repos.agent_repo.get(agent_id)
         if row is None:
             return
-        agent._config.system_prompt = row.system_prompt
+        agent._config.system_prompt = self._runtime_system_prompt(
+            row.system_prompt,
+            agent._config.language,
+        )
         if agent._config.memory == ():
             agent._config.memory = None
         self._bootstrap_graph_refresh_pending.add(agent_id)
@@ -5526,7 +5633,7 @@ class AgentManager:
         runner = cfg.get("managed_runner")
         runner_id = runner.strip() if isinstance(runner, str) else ""
         memory_settings = _memory_extract_settings(cfg)
-        if memory_settings.get("memory_enabled") is not True:
+        if not AGENT_MEMORY_ENABLED or memory_settings.get("memory_enabled") is not True:
             memory_settings = {
                 key: False
                 for key in (
@@ -5567,6 +5674,18 @@ class AgentManager:
             if "subagents_path" in _HARNESS_AGENT_CONFIG_FIELDS:
                 built.subagents_path = managed_subagent_dir(runner_id)
         return built
+
+    def _runtime_system_prompt(
+        self,
+        prompt: str | None,
+        language: str | None,
+    ) -> str:
+        """Persona + runtime delivery rules.
+
+        The per-user company context is appended at model-call time by
+        ``CompanyContextMiddleware`` so edits are visible without a restart.
+        """
+        return with_deliverable_markdown_rules(prompt, language)
 
     def _build_harness_config(
         self,
@@ -5650,6 +5769,23 @@ class AgentManager:
         from octop.infra.agents.teams import is_team_agent  # noqa: PLC0415
 
         team_host = is_team_agent(row)
+        context_user_id = self._profile_user_id(
+            row.agent_id,
+            scope.user_id if scope is not None else None,
+        )
+        context_language = resolve_user_locale(
+            user_repo=self._repos.user_repo,
+            user_id=(scope.user_id if scope is not None else row.user_id) or 0,
+        )
+        from octop.infra.company_context.tools import (  # noqa: PLC0415
+            build_company_context_tools,
+        )
+
+        company_context_tools = build_company_context_tools(
+            root=self._paths.root,
+            default_user_id=context_user_id,
+            language=context_language,
+        )
 
         cron_tools: list[Any] | None = None
         if not team_host and self._cron_manager is not None:
@@ -5729,7 +5865,12 @@ class AgentManager:
             plugin_tools,
             reserved={
                 str(getattr(t, "name", ""))
-                for t in [*(cron_tools or []), *knowledge_tools, *mobile_tools]
+                for t in [
+                    *(cron_tools or []),
+                    *knowledge_tools,
+                    *mobile_tools,
+                    *company_context_tools,
+                ]
             },
         )
         self._plugin_tool_labels[row.agent_id] = {
@@ -5746,6 +5887,7 @@ class AgentManager:
 
         from octop.infra.agents.middleware.binary_read_guard import BinaryReadGuardMiddleware
         from octop.infra.agents.middleware.browser_profile import BrowserProfileMiddleware
+        from octop.infra.agents.middleware.company_context import CompanyContextMiddleware
         from octop.infra.agents.middleware.mcp_output_schema import (
             McpOutputSchemaMiddleware,
             harness_handles_mcp_tool_errors,
@@ -5785,6 +5927,13 @@ class AgentManager:
                 workspace_dir=harness_workspace,
                 agent_id=row.agent_id,
             ),
+            CompanyContextMiddleware(
+                root=self._paths.root,
+                settings=self._repos.settings_repo,
+                default_user_id=context_user_id,
+                language=context_language,
+                workspace=ws,
+            ),
             OctopUiOffloadMiddleware(),
         ]
 
@@ -5794,6 +5943,7 @@ class AgentManager:
         merged_tools.extend(knowledge_tools)
         merged_tools.extend(mobile_tools)
         merged_tools.extend(plugin_tools)
+        merged_tools.extend(company_context_tools)
         # agent_list / ask_agent: PeerAgentMiddleware (team_enabled=True), not config.tools.
 
         acp_section = cfg.get("acp")
@@ -5814,7 +5964,8 @@ class AgentManager:
 
         system_prompt = row.system_prompt
         memory: tuple[str, ...] | None = None
-        if not team_host and not bootstrap_marker_exists(ws):
+        bootstrap_pending = not team_host and not bootstrap_marker_exists(ws)
+        if bootstrap_pending:
             system_prompt = None
             memory = ()
 
@@ -5919,6 +6070,20 @@ class AgentManager:
         if "decision" in _HARNESS_AGENT_CONFIG_FIELDS:
             harness_fields["decision"] = self._decision.harness_config()
 
+        memory_settings = _memory_extract_settings(
+            cfg,
+            is_ref_usable=self._providers.is_model_ref_usable,
+        )
+        if not AGENT_MEMORY_ENABLED:
+            for key in (
+                "memory_enabled",
+                "memory_capture_enabled",
+                "memory_recall_inject_enabled",
+                "memory_extract_on_session_end",
+            ):
+                if key in _HARNESS_AGENT_CONFIG_FIELDS:
+                    memory_settings[key] = False
+
         harness_cfg = HarnessAgentConfig(
             # Per-viewer memory namespace: PostgreSQL control planes share one
             # DSN, so the namespace (not just the workspace path) must differ.
@@ -5955,7 +6120,7 @@ class AgentManager:
             media_generation=self._media_generation.harness_config(),
             **_manual_document_policy_kwargs(),
             **harness_fields,
-            **_memory_extract_settings(cfg, is_ref_usable=self._providers.is_model_ref_usable),
+            **memory_settings,
             **_resolve_memory_backend_kwargs(cfg, workspace_dir=workspace_dir, config=self._config),
             **harness_summarization_kwargs(cfg, supported_fields=_HARNESS_AGENT_CONFIG_FIELDS),
         )
@@ -6027,6 +6192,10 @@ class AgentManager:
         return replace(
             applied,
             tool_guard_rules_dir=str(self._tool_guard_rules.rules_dir),
+            system_prompt=self._runtime_system_prompt(
+                applied.system_prompt,
+                applied.language,
+            ),
         )
 
     def _install_team_host_dispatch(self) -> None:

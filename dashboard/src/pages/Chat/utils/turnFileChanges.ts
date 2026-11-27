@@ -222,6 +222,11 @@ function pathFromTool(raw: unknown): string {
   return "";
 }
 
+/** Target path of a write/edit tool call, or ``""`` until its args parse. */
+export function fileToolTargetPath(raw: unknown): string {
+  return pathFromTool(raw);
+}
+
 function toolFailed(message: ChatMessage): boolean {
   if (message.status === "streaming") return false;
   if (message.status === "error") return true;

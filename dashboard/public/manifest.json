@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "品誉 AI",
-  "short_name": "品誉 AI",
+  "name": "品誉 AI 专家团",
+  "short_name": "品誉 AI 专家团",
   "description": "Smarter self-hosted AI assistant — multi-user, multi-agent",
   "start_url": "/",
   "scope": "/",

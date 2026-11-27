@@ -82,6 +82,14 @@ function asSession(row: OctopThread): Session {
   };
 }
 
+/** Expert folders start collapsed; open one before asserting on its sessions. */
+function expandFolder(section: HTMLElement) {
+  const toggle = within(section).queryByRole("button", {
+    name: "nav.expandSidebar",
+  });
+  if (toggle) fireEvent.click(toggle);
+}
+
 function renderNav(
   extra?: Partial<ComponentProps<typeof MinimalAgentSessionNav>>,
 ) {
@@ -120,14 +128,17 @@ describe("minimal expert conversation pagination", () => {
 
   it("loads older sessions per expert and keeps them when the live page is shorter", async () => {
     const { onSelect, rerender } = renderNav();
-    await screen.findByText("shared 会话 10");
-    expect(screen.queryByText("shared 会话 11")).toBeNull();
+    const shared = (await screen.findByText("共享专家")).closest("section")!;
+    expandFolder(shared);
+    await within(shared).findByText("shared 会话 10");
+    expect(within(shared).queryByText("shared 会话 11")).toBeNull();
 
-    const shared = screen.getByText("共享专家").closest("section")!;
     const other = screen.getByText("其他专家").closest("section")!;
-    expect(within(other).queryByText("展开更多")).toBeNull();
+    expandFolder(other);
+    await within(other).findByText("other 会话 1");
+    expect(within(other).queryByText("查看更多")).toBeNull();
 
-    fireEvent.click(within(shared).getByText("展开更多"));
+    fireEvent.click(within(shared).getByText("查看更多"));
     await within(shared).findByText("shared 会话 20");
     expect(within(other).queryByText("other 会话 11")).toBeNull();
 
@@ -152,38 +163,42 @@ describe("minimal expert conversation pagination", () => {
       </MemoryRouter>,
     );
     const sharedAfter = screen.getByText("共享专家").closest("section")!;
+    expandFolder(sharedAfter);
     expect(within(sharedAfter).getByText("shared 会话 11")).toBeTruthy();
 
-    fireEvent.click(within(sharedAfter).getByText("展开更多"));
+    fireEvent.click(within(sharedAfter).getByText("查看更多"));
     await within(sharedAfter).findByText("shared 会话 23");
-    expect(within(sharedAfter).queryByText("展开更多")).toBeNull();
+    expect(within(sharedAfter).queryByText("查看更多")).toBeNull();
   });
 
   it("keeps the expand button available after a request fails", async () => {
     renderNav();
-    await screen.findByText("shared 会话 10");
-    const shared = screen.getByText("共享专家").closest("section")!;
+    const shared = (await screen.findByText("共享专家")).closest("section")!;
+    expandFolder(shared);
+    await within(shared).findByText("shared 会话 10");
     list.mockRejectedValueOnce(new Error("network"));
-    fireEvent.click(within(shared).getByText("展开更多"));
+    fireEvent.click(within(shared).getByText("查看更多"));
     await waitFor(() =>
-      expect(within(shared).getByText("展开更多")).not.toBeDisabled(),
+      expect(within(shared).getByText("查看更多")).not.toBeDisabled(),
     );
-    fireEvent.click(within(shared).getByText("展开更多"));
+    fireEvent.click(within(shared).getByText("查看更多"));
     await within(shared).findByText("shared 会话 11");
   });
 
   it("keeps the requested page size when a session event refreshes during expansion", async () => {
     let resolveOlder: (value: OctopThread[]) => void = () => {};
     renderNav();
-    await screen.findByText("shared 会话 10");
-    const shared = screen.getByText("共享专家").closest("section")!;
+    const shared0 = (await screen.findByText("共享专家")).closest("section")!;
+    expandFolder(shared0);
+    await within(shared0).findByText("shared 会话 10");
+    const shared = shared0;
     list.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveOlder = resolve;
         }),
     );
-    fireEvent.click(within(shared).getByText("展开更多"));
+    fireEvent.click(within(shared).getByText("查看更多"));
     act(() => {
       emitSessionEvent({
         kind: "sessionsChanged",
@@ -202,13 +217,19 @@ describe("minimal expert conversation pagination", () => {
 
   it("hides expand while search is showing the session catalog", async () => {
     renderNav();
-    await screen.findByText("shared 会话 10");
-    expect(screen.getAllByText("展开更多")).toHaveLength(1);
+    const shared = (await screen.findByText("共享专家")).closest("section")!;
+    expandFolder(shared);
+    await within(shared).findByText("shared 会话 10");
+    expect(within(shared).getAllByText("查看更多")).toHaveLength(1);
 
     fireEvent.change(screen.getByRole("searchbox"), {
       target: { value: "会话 23" },
     });
-    await screen.findByText("shared 会话 23");
-    expect(screen.queryByText("展开更多")).toBeNull();
+    const sharedAfter = (await screen.findByText("共享专家")).closest(
+      "section",
+    )!;
+    expandFolder(sharedAfter);
+    await within(sharedAfter).findByText("shared 会话 23");
+    expect(within(sharedAfter).queryByText("查看更多")).toBeNull();
   });
 });

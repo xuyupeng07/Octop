@@ -87,6 +87,10 @@ import { preferencesApi } from "../../../api/modules/preferences";
 import { providerApi } from "../../../api/modules/provider";
 import { octopThreadsApi } from "../../../api/modules/octopThreads";
 import type { ResolvedModel } from "../../../api/types";
+import {
+  CONNECTORS_STORAGE_PREFIX,
+  KNOWLEDGE_STORAGE_PREFIX,
+} from "../utils/chatStorage";
 import { useChatComposerResources } from "./useChatComposerResources";
 
 const model = (name: string): ResolvedModel => ({
@@ -238,6 +242,26 @@ describe("useChatComposerResources — per-expert KB selection", () => {
 });
 
 describe("useChatComposerResources — refresh restores defaults", () => {
+  it("restores saved picks when the page loads on a new chat", async () => {
+    localStorage.setItem(
+      `${KNOWLEDGE_STORAGE_PREFIX}expertA`,
+      JSON.stringify(["k2"]),
+    );
+    localStorage.setItem(
+      `${CONNECTORS_STORAGE_PREFIX}expertA`,
+      JSON.stringify(["c2"]),
+    );
+
+    const { result } = renderHook(() =>
+      useChatComposerResources("expertA", null),
+    );
+
+    await waitFor(() =>
+      expect(result.current.selectedKnowledgeBaseIds).toEqual(["k2"]),
+    );
+    expect(result.current.selectedConnectors).toEqual(["c2"]);
+  });
+
   it("waits for the agent list, then selects expert knowledge bases and connectors", async () => {
     agentState.loading = true;
     agentState.agents = [];

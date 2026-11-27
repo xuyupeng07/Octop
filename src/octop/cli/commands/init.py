@@ -133,12 +133,15 @@ def init(
             # 避免管理员 INSERT 撞 UNIQUE(username) 直接崩溃。
             click.echo(f"  admin user '{username}' already exists, skipping.")
         else:
-            user_repo.create(
+            uid = user_repo.create(
                 username=username,
                 password_hash=hash_password(password or ""),
                 role="admin",
                 display_name=display_name,
             )
+            from octop.infra.company_context.templates import ensure_starter_templates
+
+            ensure_starter_templates(home, uid)
     finally:
         db.close()
 

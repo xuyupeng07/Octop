@@ -23,13 +23,14 @@ describe("buildOnboardingSteps", () => {
       variant: "default",
     });
     // Every step spotlights a real sidebar entry on the page it opens.
+    // 专家 / 技能包 / 知识库 share the merged "resources" sidebar entry.
     expect(steps.map((s) => s.navKey)).toEqual([
       "chat",
-      "experts",
+      "resources",
       "models",
       "channels",
-      "knowledge-bases",
-      "skill-packages",
+      "resources",
+      "resources",
     ]);
   });
 

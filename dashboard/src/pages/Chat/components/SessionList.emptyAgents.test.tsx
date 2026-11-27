@@ -52,11 +52,11 @@ describe("SessionList empty experts", () => {
     vi.spyOn(octopThreadsApi, "list").mockResolvedValue([]);
   });
 
-  it("invites a first expert when the user owns none", () => {
+  it("points at the experts page when the user owns none", () => {
     renderList();
 
     expect(screen.getByText("chat.noAgentsHint")).toBeInTheDocument();
-    expect(screen.getByText("chat.createExpert")).toBeInTheDocument();
+    expect(screen.getByText("chat.goToExperts")).toBeInTheDocument();
     expect(screen.queryByText("chat.noChattableAgentsHint")).toBeNull();
   });
 

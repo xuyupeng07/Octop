@@ -22,7 +22,7 @@ from octop.infra.agents.experts.catalog import (
     welcome_payload_from_manifest_data,
     welcome_payload_has_content,
 )
-from octop.infra.agents.settings.profile import welcome_from_row
+from octop.infra.agents.settings.profile import greeting_from_row, welcome_from_row
 from octop.infra.agents.teams import is_team_agent
 from octop.infra.agents.teams.welcome import team_host_welcome_payload
 from octop.infra.gateway.hitl.coordinator import (
@@ -54,6 +54,9 @@ async def get_chat_welcome(
 
     Team hosts keep the team intro and show members' own quick cards — the host
     is not turned into cards.
+
+    ``greeting`` is the expert's configured opening line from the agent row;
+    ``None`` tells the dashboard to fall back to its localized default.
     """
     assert_agent_access(server, agent_id, user)
     assert server.app_runtime is not None
@@ -86,7 +89,11 @@ async def get_chat_welcome(
         catalog=catalog,
         row=row,
     )
-    return {**payload, "task_examples": task_examples}
+    return {
+        **payload,
+        "greeting": greeting_from_row(row) if row is not None else None,
+        "task_examples": task_examples,
+    }
 
 
 async def iter_dashboard_hitl_resume_sse(

@@ -143,6 +143,13 @@ OPENAPI_TAGS: list[dict[str, str]] = [
     {"name": "mbti", "description": "MBTI persona presets applied to agent personality."},
     {"name": "experts", "description": "Bundled expert templates for creating specialized agents."},
     {
+        "name": "company-context",
+        "description": (
+            "Per-user company context: Markdown files in the shared "
+            "`企业上下文/` workspace folder, injected into that user's experts and agents."
+        ),
+    },
+    {
         "name": "teams",
         "description": "Expert teams: roster, create/edit, and member dispatch.",
     },

@@ -1,0 +1,66 @@
+/**
+ * Only the pane shell is page-specific. The tree pane, scroll box, rows and
+ * icons come from the workspace drawer's styles so the company context
+ * explorer matches the chat workspace exactly.
+ */
+.explorer {
+  flex: 0 0 auto;
+  width: 236px;
+  margin-right: 10px;
+  border-radius: 10px;
+}
+
+.header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 6px;
+  border-bottom: 1px solid var(--fn-border-secondary);
+}
+
+.headerText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fn-text-secondary);
+  font-weight: 600;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex-shrink: 0;
+  min-width: 18px;
+  padding: 0 5px;
+  color: var(--fn-text-tertiary);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  background: var(--fn-bg-hover);
+  border-radius: 9px;
+}
+
+.refresh {
+  flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+  .explorer {
+    display: none;
+  }
+}
+
+.mobileBar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.mobileSelect {
+  flex: 1;
+  min-width: 0;
+}

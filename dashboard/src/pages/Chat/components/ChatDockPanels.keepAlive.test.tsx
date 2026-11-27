@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import ChatDockPanels from "./ChatDockPanels";
 
@@ -45,6 +45,36 @@ describe("ChatDockPanels keep-alive", () => {
       <ChatDockPanels {...baseProps} dockOpen={true} dockMode="bottom" />,
     );
     expect(screen.getByTestId("chat-dock-panel")).toBe(first);
+  });
+
+  it("exposes the resize controller as an accessible separator", () => {
+    const onKeyDown = vi.fn();
+    render(
+      <ChatDockPanels
+        {...baseProps}
+        dockOpen
+        rightResizeHandleProps={{
+          role: "separator",
+          tabIndex: 0,
+          "aria-valuenow": 560,
+          "aria-valuemin": 280,
+          "aria-valuemax": 1200,
+          onKeyDown,
+        }}
+      />,
+    );
+
+    const grip = screen.getByRole("separator", {
+      name: "调整右侧面板宽度",
+    });
+    expect(grip).toHaveAttribute("aria-valuenow", "560");
+    expect(grip).toHaveAttribute("tabindex", "0");
+  });
+
+  it("closes the dock from the seam toggle", () => {
+    render(<ChatDockPanels {...baseProps} dockOpen />);
+    fireEvent.click(screen.getByRole("button", { name: "收起侧栏" }));
+    expect(baseProps.onClose).toHaveBeenCalled();
   });
 
   it("does not mount an empty dock when there are no tabs", () => {

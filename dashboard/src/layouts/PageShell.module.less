@@ -143,6 +143,48 @@
   }
 }
 
+/** Content pinned at the top of the content card (expert detail header). */
+.pageHeader {
+  flex-shrink: 0;
+  min-width: 0;
+  margin-bottom: 12px;
+}
+
+/** Secondary tab bar pinned at the top of the content card (skills page). */
+.headerTabs {
+  flex-shrink: 0;
+  min-width: 0;
+
+  :global(.octop-tabs-nav),
+  :global(.ant-tabs-nav) {
+    margin-bottom: 12px;
+  }
+}
+
+/**
+ * Embedded mode: the page is rendered inside `ResourceHub`, which already owns
+ * the title row and outer padding. The page only paints its content card.
+ */
+.embedded {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/** Right-aligned action row pinned at the top of the content card. */
+.pageActions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
 /** Stretch a child that manages its own internal scroll (skills / memory panels). */
 .fillChild {
   flex: 1;

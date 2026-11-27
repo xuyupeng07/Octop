@@ -15,13 +15,46 @@ describe("RailEdgeControl", () => {
 
     const button = screen.getByRole("button", { name: "收起导航栏" });
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(button.querySelector("svg")?.getAttribute("class")).toContain(
-      "chevron-left",
-    );
+    const icon = button.querySelector("svg");
+    expect(icon?.getAttribute("class")).toContain("chevron-left");
+    expect(icon).not.toHaveClass(styles.chevronFlipped);
     expect(button.closest(`.${styles.edge}`)).toHaveClass(styles.edgeEnd);
   });
 
-  it("puts the resize grip on the upper stretch of the line", () => {
+  it("mirrors the chevron for a right-docked panel", () => {
+    const { rerender } = render(
+      <RailEdgeControl
+        expanded
+        side="start"
+        chevron="right"
+        onToggle={() => undefined}
+        label="收起侧栏"
+      />,
+    );
+    const expandedIcon = screen
+      .getByRole("button", { name: "收起侧栏" })
+      .querySelector("svg");
+    // One icon rotated 180° — the flip itself is animated by CSS.
+    expect(expandedIcon?.getAttribute("class")).toContain("chevron-left");
+    expect(expandedIcon).toHaveClass(styles.chevronFlipped);
+
+    rerender(
+      <RailEdgeControl
+        expanded={false}
+        side="start"
+        chevron="right"
+        onToggle={() => undefined}
+        label="展开侧栏"
+      />,
+    );
+    const collapsedIcon = screen
+      .getByRole("button", { name: "展开侧栏" })
+      .querySelector("svg");
+    expect(collapsedIcon?.getAttribute("class")).toContain("chevron-left");
+    expect(collapsedIcon).not.toHaveClass(styles.chevronFlipped);
+  });
+
+  it("puts the resize grip on the whole divider", () => {
     const onResizeStart = vi.fn();
     render(
       <RailEdgeControl

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from octop.infra.agents.acp.mcp_tools import dispatch
+from octop.infra.agents.settings.memory_switch import AGENT_MEMORY_ENABLED
 
 _SCOPES: dict[str, MemoryScope] = {}
 _TOKENS: dict[tuple[str, tuple[str, ...]], str] = {}
@@ -34,7 +35,9 @@ def retain_memory_scope(agent_id: str, tools: tuple[str, ...] = ()) -> str:
 
 
 def memory_enabled(config: Any) -> bool:
-    """True only when the stored expert config explicitly turns memory on."""
+    """True only when structured memory is globally on and this expert opted in."""
+    if not AGENT_MEMORY_ENABLED:
+        return False
     if not isinstance(config, dict):
         return False
     memory = config.get("memory")

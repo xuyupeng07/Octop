@@ -30,7 +30,10 @@ class _RouterMount:
     tags: Sequence[str]
 
 
-_NO_CACHE_DASHBOARD_NAMES = frozenset({"sw.js", "manifest.json", "index.html"})
+_NO_CACHE_DASHBOARD_NAMES = frozenset({"sw.js", "manifest.json", "index.html", "offline.html"})
+_LONG_LIVED_ASSET_SUFFIXES = frozenset(
+    {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".ico", ".woff", ".woff2"}
+)
 
 
 def dashboard_cache_control(full_path: str) -> str | None:
@@ -45,6 +48,10 @@ def dashboard_cache_control(full_path: str) -> str | None:
     # does not keep an editor.main.js that points at removed worker names.
     if full_path.startswith("monaco/"):
         return "no-cache"
+    # Public logos / PWA icons / fonts are unhashed but rarely change. A week
+    # is long enough to matter and short enough to pick up a rebrand.
+    if Path(name).suffix.lower() in _LONG_LIVED_ASSET_SUFFIXES:
+        return "public, max-age=604800"
     return None
 
 
@@ -114,6 +121,8 @@ def build_app(server: OctopServer) -> FastAPI:
     enable_mobile = (
         cfg.capabilities.mobile.enabled if cfg and cfg.capabilities.mobile.enabled else False
     )
+    enable_remote_desktop = bool(cfg and cfg.capabilities.remote_desktop)
+    enable_agent_collab = bool(cfg and cfg.capabilities.agent_collab)
 
     app = FastAPI(
         title="Octop API",
@@ -139,12 +148,17 @@ def build_app(server: OctopServer) -> FastAPI:
         )
 
     from octop.api.middleware.bridge_proxy import install as install_bridge_proxy
+    from octop.api.middleware.compression import install as install_compression
+    from octop.api.middleware.http_cache import install as install_http_cache
 
     # Bridge proxy must sit inside JWT auth so ``request.state.octop_user`` is set
     # (Starlette runs the last-added middleware first).
     install_bridge_proxy(app, server)
     install_jwt_auth(app, server)
     install_setup_lockdown(app, server)
+    # Conditional GET sits inside compression so ETags describe the JSON body.
+    install_http_cache(app)
+    install_compression(app)
 
     if server.app_runtime is not None and server.app_runtime.bridge_manager is not None:
         from octop.api.bridge_peer import prepare_peer_dashboard_turn
@@ -186,6 +200,7 @@ def build_app(server: OctopServer) -> FastAPI:
         channels,
         chat,
         cloud,
+        company_context,
         connectors,
         cron,
         desktop,
@@ -258,7 +273,6 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(users.router, "/api/users", ["users"]),
             _RouterMount(agents.router, "/api/agents", ["agents"]),
             _RouterMount(agent_tools.router, "/api", ["agents"]),
-            _RouterMount(acp.router, "/api", ["agents"]),
             _RouterMount(agent_mcp.router, "/api", ["agent-mcp"]),
             _RouterMount(chat.router, "/api", ["chat"]),
             _RouterMount(slash.router, "/api", ["slash"]),
@@ -296,6 +310,7 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(filesystem_router, "/api/filesystem", ["filesystem"]),
             _RouterMount(mbti.router, "/api", ["mbti"]),
             _RouterMount(experts.router, "/api", ["experts"]),
+            _RouterMount(company_context.router, "/api", ["company-context"]),
             _RouterMount(teams.router, "/api", ["teams"]),
             _RouterMount(managed.router, "/api", ["agents"]),
             _RouterMount(text_assist.router, "/api", ["text-assist"]),
@@ -314,12 +329,18 @@ def build_app(server: OctopServer) -> FastAPI:
             _RouterMount(uploads.router, "/api", ["chat"]),
             _RouterMount(update.router, "/api", ["update"]),
             _RouterMount(browser.router, "/api", ["browser"]),
-            _RouterMount(desktop.router, "/api", ["desktop"]),
             _RouterMount(ollama_models.router, "/api", ["ollama"]),
             _RouterMount(onnx_models.router, "/api", ["onnx"]),
             _RouterMount(plugins.router, "/api", ["plugins"]),
         ],
     )
+
+    # Hidden surfaces keep their code but serve no HTTP route until enabled.
+    if enable_agent_collab:
+        _mount_routers(app, [_RouterMount(acp.router, "/api", ["agents"])])
+
+    if enable_remote_desktop:
+        _mount_routers(app, [_RouterMount(desktop.router, "/api", ["desktop"])])
 
     if enable_mobile:
         _mount_routers(

@@ -46,6 +46,7 @@ import CloudOverviewBoard, {
   type TrendPoint,
 } from "./components/CloudOverviewBoard";
 import RegionPicker from "./components/RegionPicker";
+import SearchField from "@/components/SearchField";
 import styles from "./index.module.less";
 
 type CloudStatus = {
@@ -1003,13 +1004,12 @@ export default function CloudHostsPage({
                     {filteredInstances.length}
                   </span>
                 </div>
-                <Input
-                  size="small"
-                  allowClear
+                <SearchField
+                  size="sm"
+                  clearable
                   value={keyword}
-                  prefix={<Search size={13} />}
                   placeholder={t("cloud.searchNode")}
-                  onChange={(event) => setKeyword(event.target.value)}
+                  onChange={setKeyword}
                 />
                 <div className={styles.nodeList}>
                   <button

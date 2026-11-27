@@ -133,6 +133,7 @@ PERMISSIONS: dict[str, PermissionDef] = {
         page="personalization",
         page_zh="个性化",
         page_en="Personalization",
+        assignable=False,
     ),
     "channels": _p("channels", "settings", "通道", "Channels"),
     "connectors": _p("connectors", "settings", "连接器", "Connectors", assignable=False),

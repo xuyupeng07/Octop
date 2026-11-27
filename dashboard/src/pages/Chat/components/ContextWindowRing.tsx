@@ -6,8 +6,11 @@ import {
   type ContextUsageBreakdown,
   type ContextUsageSegmentKey,
 } from "../../../api/modules/octopThreads";
+import type { TokenUsage } from "../../../api/types";
 import { isPendingThread } from "../hooks/useSessions";
 import { contextUsedPercent } from "../hooks/useChatContextWindow";
+import { formatTokenCount } from "../../../utils/formatTokenCount";
+import { summarizeSessionUsage } from "../utils/sessionUsage";
 import styles from "../index.module.less";
 
 const DEFAULT_MAX = 128_000;
@@ -25,12 +28,6 @@ const SEGMENT_COLORS: Record<ContextUsageSegmentKey, string> = {
 
 const DECISION_SAVED_COLOR = "#fb923c";
 
-function formatTokenK(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
-  return String(n);
-}
-
 interface ContextWindowRingProps {
   usedTokens: number | null;
   /** No provider usage_metadata — ring/breakdown are local estimates. */
@@ -40,8 +37,8 @@ interface ContextWindowRingProps {
   threadId?: string | null;
   selectedConnectors?: string[];
   isMobile?: boolean;
-  /** Session total omitted by the decision filter. Same figure as 本会话累计. */
-  decisionSaved?: number;
+  /** Whole-conversation totals (billed input/output, cache hits, savings). */
+  sessionUsage?: TokenUsage | null;
 }
 
 export default function ContextWindowRing({
@@ -52,7 +49,7 @@ export default function ContextWindowRing({
   threadId,
   selectedConnectors = [],
   isMobile = false,
-  decisionSaved = 0,
+  sessionUsage = null,
 }: ContextWindowRingProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -176,8 +173,8 @@ export default function ContextWindowRing({
   }, [ringUsed, ringMax]);
 
   const tooltip = t("chat.contextWindow.tooltip", {
-    used: formatTokenK(ringUsed),
-    max: formatTokenK(ringMax),
+    used: formatTokenCount(ringUsed),
+    max: formatTokenCount(ringMax),
     percent: usedPct,
   });
 
@@ -207,8 +204,33 @@ export default function ContextWindowRing({
   const segmentTotal = segments.reduce((sum, item) => sum + item.tokens, 0);
   // The legend row matches 本会话累计. The snapshot field is only the latest
   // model call, which is much smaller once a turn has called the model again.
+  const sessionSavedTokens = sessionUsage?.decision_saved ?? 0;
   const savedTokens =
-    decisionSaved > 0 ? decisionSaved : breakdown?.decision_saved ?? 0;
+    sessionSavedTokens > 0
+      ? sessionSavedTokens
+      : breakdown?.decision_saved ?? 0;
+  const sessionSummary = summarizeSessionUsage(sessionUsage);
+  const sessionStats = sessionSummary
+    ? [
+        {
+          key: "input",
+          label: t("chatUsage.input"),
+          value: formatTokenCount(sessionSummary.inputTokens),
+        },
+        sessionSummary.cacheHitPercent == null
+          ? null
+          : {
+              key: "cacheHit",
+              label: t("chatUsage.cacheHit"),
+              value: `${sessionSummary.cacheHitPercent}%`,
+            },
+        {
+          key: "output",
+          label: t("chatUsage.output"),
+          value: formatTokenCount(sessionSummary.outputTokens),
+        },
+      ].filter((stat): stat is NonNullable<typeof stat> => stat != null)
+    : [];
 
   const popoverContent = (
     <div className={styles.contextUsagePanel}>
@@ -272,7 +294,7 @@ export default function ContextWindowRing({
                   {t(`chat.contextWindow.segments.${segment.key}`)}
                 </span>
                 <span className={styles.contextUsageLegendValue}>
-                  ~{formatTokenK(segment.tokens)}
+                  ~{formatTokenCount(segment.tokens)}
                 </span>
               </li>
             ))}
@@ -293,13 +315,33 @@ export default function ContextWindowRing({
                   {t("chat.contextWindow.decisionSaved")}
                 </span>
                 <span className={styles.contextUsageLegendValue}>
-                  ~{formatTokenK(savedTokens)}
+                  ~{formatTokenCount(savedTokens)}
                 </span>
               </li>
             ) : null}
           </ul>
         </>
       )}
+      {sessionStats.length > 0 ? (
+        // Whole-conversation totals: separate from the window composition above.
+        <div className={styles.contextUsageSession}>
+          <div className={styles.contextUsageSessionTitle}>
+            {t("chatUsage.sessionTotal")}
+          </div>
+          <div className={styles.contextUsageSessionStats}>
+            {sessionStats.map((stat) => (
+              <div key={stat.key} className={styles.contextUsageSessionStat}>
+                <span className={styles.contextUsageSessionLabel}>
+                  {stat.label}
+                </span>
+                <span className={styles.contextUsageSessionValue}>
+                  {stat.value}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 

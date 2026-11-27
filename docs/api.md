@@ -176,7 +176,7 @@ and `allow_download` still apply to users who can already view the package.
 | Path | Auth | Notes |
 |------|------|-------|
 | `WS /agents/{id}/chat/ws?token=<jwt>` | owner | Primary dashboard turn endpoint. Send `{"type":"user_turn", ...}` frames (optional `hitl_policy` is a thread-scoped tool-approval bypass); server replies with harness stream chunks ending in `{"type":"done"}` or `{"type":"error","message":"..."}`. `{"type":"ping"}` → `{"type":"pong"}`. `{"type":"subscribe","thread_id"}` → `{"type":"turn_status","thread_id","active"}` plus a `steer.queue_snapshot` baseline (attach to an in-flight turn without cancelling on disconnect). `{"type":"cancel","thread_id"}` stops the active turn and discards its queued steers (explicit stop; disconnect alone does **not** cancel). See [Mid-turn steering](#mid-turn-steering) for steer frames. |
-| `GET /agents/{id}/chat/welcome` | agent access | `{welcome_message, quick_prompts, task_examples}`; `task_examples` is `null` when the workspace field is absent |
+| `GET /agents/{id}/chat/welcome` | agent access | `{welcome_message, greeting, quick_prompts, task_examples}`; `greeting` is the agent-owned opening line (`null` falls back to the dashboard locale copy) and `task_examples` is `null` when the workspace field is absent |
 | `POST /text/assist` | JWT | Unified polish/generate: body `{kind, text?, context?, locale?, default_model?, agent_id?}` → `{text}`. Form kinds require `context.name`; `chat.prompt` requires `text`. Model defaults to automatic routing. |
 | `POST /agents/{id}/chat/polish` | owner | **Deprecated** compat alias for `POST /text/assist` with `kind=chat.prompt` |
 | `POST /agents/{id}/chat/hitl/resume` | owner | body `{thread_id, decisions: [...], hitl_policy?}` → SSE chunk stream; finishes with `{"type":"done"}`. When the resume stops on another approval, the done frame is `{"type":"done","hitl_paused":true}` and parked steers stay queued. Optional `hitl_policy` (`ask` / `allow_all` / `allow_tools`) is a thread-scoped bypass and does not change global tool-approval settings. |
@@ -379,6 +379,43 @@ see [Personas](./personas.md).
 Bundled experts live in `src/octop/infra/agents/experts/library/`
 (en/zh divisions); the catalog is locale-aware via
 `Accept-Language` / user preference.
+
+## Company context
+
+| Method | Path | Auth | Notes |
+|--------|------|------|-------|
+| `GET`    | `/company-context` | user (experts permission) | list every Markdown file (`key`, `filename`, `label`, `content`, `updated_at`, `is_tab`) plus that user's injection switch (`enabled`) |
+| `PUT`    | `/company-context/{key}` | user (experts permission) | body `{content}` creates or replaces a file; `key` is an alias (`profile`) or filename (`企业绩效`, `企业绩效.md`) |
+| `DELETE` | `/company-context/{key}` | user (experts permission) | delete one context file/tab |
+| `POST`   | `/company-context/sync` | user (experts permission) | body `{agent_id}` captures that agent's `企业上下文/` workspace edits into the canonical files before the dashboard re-reads them |
+| `PUT`    | `/company-context/settings` | user (experts permission) | body `{enabled}` toggles prompt injection for the current user |
+
+The context is isolated per user and stored as Markdown files under
+`~/.octop/users/<user_id>/company-context/`. Every agent workspace mirrors the
+same files into a shared `企业上下文/` folder (at agent start, before and during
+a turn, and captured back after it), so all experts acting for the user can add,
+edit or delete context files with ordinary file tools. The dashboard file tree
+lists every `*.md` file in that folder. A file participates in prompt injection
+(and counts as a context tab) only when it has a non-empty level-1 heading
+(`# Title`); that heading is the tab name. Empty files and files without a
+level-1 heading stay visible in the tree but are skipped by injection. Missing or
+empty known files are seeded once with a template that has a heading and
+explains what to fill and how; new accounts get the templates at creation time. Legacy root-level files such as `company-profile.md` are moved
+into the shared folder on the first sync. The sync bookkeeping lives at
+`{workspace}/.octop/company-context-sync.json` (hidden from the file tree);
+agents must not edit it. The AI writer uses a dedicated `company_context`
+thread channel: native experts get extra writer instructions in their
+per-turn `<company_context>` block, and managed ACP experts get the same
+instructions in their prompt note, so they write facts the user mentions
+without waiting for an explicit "write to the company context" request.
+Native agents append the latest
+`<company_context>` block on every model call; managed ACP agents receive it as
+a per-turn prompt note. Every agent also gets `company_context_read`,
+`company_context_write` and `company_context_delete` (native tools, or the
+loopback `octop-company-context` MCP for managed experts). Structured per-agent
+memory is disabled, so this context plus workspace files is the memory source.
+Turning the `enabled` switch off keeps the files on disk but stops the block
+from reaching that user's prompts.
 
 ## Workspace, skills, subagents, memory, files
 

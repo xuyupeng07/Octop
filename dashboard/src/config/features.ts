@@ -13,6 +13,14 @@
 export const MBTI_UI_ENABLED = false;
 
 /**
+ * Agent structured-memory UI: the memory tab/page, the experts memory drawer,
+ * the chat memory-maintenance banner, the memory tool category, and memory
+ * permission chip. The backend also keeps structured memory disabled for every
+ * agent; memory now comes from the shared company context and workspace files.
+ */
+export const AGENT_MEMORY_UI_ENABLED = false;
+
+/**
  * Update UI: the header/account version badges, the sidebar "new version" dot,
  * the account menu "check for updates" entry, and Admin → Advanced → Updates.
  * The check reads the upstream package index and the manual guide prints the
@@ -35,3 +43,12 @@ export const CLOUD_COLLAB_UI_ENABLED = false;
  * the empty-state action. Existing managed experts keep working.
  */
 export const MANAGED_EXPERT_UI_ENABLED = false;
+
+/**
+ * 云服务器 tab inside 浏览器与终端 (Workbench → Cloud servers). Hidden by
+ * default; set `VITE_CLOUD_HOSTS_UI_ENABLED=1` and rebuild the dashboard to
+ * bring the surface back. The implementation stays in the tree.
+ */
+export const CLOUD_HOSTS_UI_ENABLED = /^(1|true|yes|on)$/i.test(
+  import.meta.env.VITE_CLOUD_HOSTS_UI_ENABLED ?? "",
+);

@@ -11,7 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useAgent } from "../../../../context/AgentContext";
 import { isAgentChatReady } from "../../../../utils/agentError";
-import { CardSkeleton } from "../../../../components/Skeleton";
+import { SkillCardsGridSkeleton } from "../../../../components/PageSkeleton/skeletons/resources";
 import { useCardTableView } from "../../../../hooks/useCardTableView";
 import { OctopEmptyMascot } from "../../../../components/EmptyState";
 import StreamSetupGuide from "../../../../components/StreamSetupGuide/StreamSetupGuide";
@@ -82,7 +82,10 @@ export default function InstalledSkillsTab({
     [agentId, agents],
   );
 
-  const { viewMode, setViewMode, showCardView } = useCardTableView("card");
+  const { viewMode, setViewMode, showCardView } = useCardTableView(
+    "card",
+    "octop:skills:view",
+  );
   const [refreshing, setRefreshing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -197,7 +200,7 @@ export default function InstalledSkillsTab({
 
   const listContent =
     loading && skills.length === 0 ? (
-      <CardSkeleton count={6} />
+      <SkillCardsGridSkeleton count={6} />
     ) : filteredSkills.length === 0 ? (
       kind === "builtin" ? (
         <StreamSetupGuide

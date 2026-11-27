@@ -9,6 +9,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from octop.infra.agents.workspace.visibility import (
+    is_shared_definition_path,
+    normalize_workspace_path,
+)
 from octop.infra.gateway.media.backend_files import (
     extract_workspace_rel,
     file_url_to_abs_path,
@@ -46,10 +50,109 @@ _REL_DIR_RE = re.compile(
     r"(?:^|[\s\"'`])((?:outbound|inbound|generated)/[^\s\"'<>]+)",
     re.IGNORECASE,
 )
+_AGENT_HOME_PREFIX_RE = re.compile(
+    r"(?:^|/)\.octop/agents/(?:\.users/[^/]+/\d+|[^/]+)/",
+    re.IGNORECASE,
+)
+
+# Harness-owned workspace trees that are never user deliverables. Expert
+# definition trees (``skills/``, ``shared/``, ``subagents/``, ``teachers/``,
+# ``.octop/`` and the ``pinyu/`` method docs) come from
+# ``visibility.is_shared_definition_path``; these are the extra system trees.
+_SYSTEM_DIR_NAMES: frozenset[str] = frozenset({"agents", "sessions", "_builtin_skills"})
+_SYSTEM_FILE_NAMES: frozenset[str] = frozenset(
+    {
+        ".bootstrapped",
+        ".env",
+        "MEMORY.md",
+        "USER.md",
+        "checkpoints.sqlite",
+        "memory.sqlite",
+        "memory.sqlite-shm",
+        "memory.sqlite-wal",
+    }
+)
+
+
+def _is_internal_workspace_path(rel: str) -> bool:
+    """True for harness or expert-definition paths inside a workspace.
+
+    Such paths are not user deliverables: shared-expert viewers cannot read
+    them through the workspace API (the file panel would 404 on open), and
+    logical system paths are stored under the ``.octop`` prefix rather than the
+    workspace root, so an artifact pointing at the logical spelling cannot be
+    opened by anyone.
+    """
+    normalized = normalize_workspace_path(rel)
+    if not normalized or normalized == ".":
+        return False
+    parts = [part for part in normalized.split("/") if part]
+    if not parts:
+        return False
+    if ".." in parts:
+        return True
+    if any(part == ".octop" for part in parts):
+        return True
+    if is_shared_definition_path(normalized):
+        return True
+    if parts[0] in _SYSTEM_DIR_NAMES:
+        return True
+    base = parts[-1]
+    return base in _SYSTEM_FILE_NAMES or base.startswith("memory.sqlite")
+
+
+def _agent_home_tail(posix: str) -> str | None:
+    """Workspace-relative tail for agent-addressable paths.
+
+    Handles the owner home ``…/.octop/agents/<id>/<tail>`` and the per-viewer
+    sibling ``…/.octop/agents/.users/<id>/<uid>/<tail>``
+    (``infra/agents/workspace/scopes.py``). Keeps the innermost home so a
+    virtual ``root_dir`` nest still yields the workspace-relative tail.
+    """
+    last: re.Match[str] | None = None
+    for match in _AGENT_HOME_PREFIX_RE.finditer(posix):
+        last = match
+    if last is None:
+        return None
+    tail = posix[last.end() :].strip("/")
+    return tail or None
+
+
+def _workspace_relative_or_none(raw: str, workspace_dir: Path) -> str | None:
+    """Workspace-relative form of *raw*, or ``None`` when it lives outside."""
+    if not is_host_absolute_path(raw):
+        return normalize_workspace_path(raw)
+    try:
+        resolved = Path(raw).resolve()
+        return resolved.relative_to(Path(workspace_dir).expanduser().resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
+
+
+def _stored_artifact_is_internal(path: str, workspace_dir: Path) -> bool:
+    """True when a stored artifact path is harness state, not a deliverable."""
+    raw = _coerce_raw_path(path)
+    if not raw:
+        return True
+    rel = _workspace_relative_or_none(raw, workspace_dir)
+    if rel is not None:
+        return _is_internal_workspace_path(rel)
+    # Outside the workspace: reject agent-home definition/system tails.
+    tail = _agent_home_tail(raw)
+    return tail is not None and _is_internal_workspace_path(tail)
 
 
 def _artifact_path_allowed(posix: str) -> bool:
     if not posix or posix in {".", "/"}:
+        return False
+    tail = _agent_home_tail(posix)
+    if tail is not None:
+        relation = tail
+    elif not is_host_absolute_path(posix):
+        relation = posix
+    else:
+        relation = ""
+    if relation and _is_internal_workspace_path(relation):
         return False
     if "/_builtin_skills/" in f"/{posix}/" or posix.lstrip("/").startswith("_builtin_skills"):
         return False
@@ -75,20 +178,28 @@ def _coerce_raw_path(path: str) -> str:
 
 
 def normalize_artifact_path(path: str, workspace_dir: Path) -> str:
-    """Return a path for ``threads.artifacts``, or ``\"\"``.
+    """Return a path for ``threads.artifacts``, or ``""``.
 
-    Absolute paths are stored as-is. Relative paths are joined under
+    Host-absolute paths are stored as-is. Relative paths are joined under
     ``workspace_dir`` (the agent work area — not backend ``root_dir``).
+    Harness state and expert-definition paths are rejected: the file panel can
+    only open user deliverables.
     """
     raw = _coerce_raw_path(path)
     if not raw or not _artifact_path_allowed(raw):
+        return ""
+    rel = _workspace_relative_or_none(raw, workspace_dir)
+    if rel is not None and _is_internal_workspace_path(rel):
         return ""
     if is_host_absolute_path(raw):
         return raw
     rel = extract_workspace_rel(raw) or raw.lstrip("/")
     if rel.startswith("workspace/"):
         rel = rel.removeprefix("workspace/")
-    if not rel or not _artifact_path_allowed(rel):
+    if not rel:
+        return ""
+    rel = normalize_workspace_path(rel)
+    if not rel or _is_internal_workspace_path(rel) or not _artifact_path_allowed(rel):
         return ""
     # Keep the configured workspace spelling stable. On macOS, ``/home`` is a
     # firmlink and ``Path.resolve()`` rewrites it to ``/System/Volumes/Data/home``,
@@ -123,6 +234,23 @@ def extract_artifact_paths(
     return _dedupe_paths(_paths_from_content(result), ws)
 
 
+def _artifact_identity(path: str, agent_id: str, workspace_dir: Path) -> str:
+    """Canonical dedupe key for one stored artifact.
+
+    A workspace file can be stored workspace-relative, under the owner home, or
+    under a per-viewer workspace (``.users/<agent>/<user>/``); all spellings
+    must collapse so the API never lists one file twice.
+    """
+    raw = _coerce_raw_path(path)
+    rel = _workspace_relative_or_none(raw, workspace_dir)
+    if rel is None:
+        rel = _agent_home_tail(raw)
+    key = rel if rel is not None else raw
+    if os.name == "nt":
+        key = key.casefold()
+    return f"{agent_id}\0{key}"
+
+
 def artifacts_for_response(
     artifacts: Sequence[object],
     workspace_dir: Path,
@@ -148,10 +276,11 @@ def artifacts_for_response(
         else:
             path = normalize_artifact_path(entry.path, workspace_dir)
             aid = default_aid
-        if not path:
+        # Drop recorded harness state (older rows may predate the record gate).
+        if not path or _stored_artifact_is_internal(path, workspace_dir):
             continue
         resolved = ThreadArtifact(path=path, agent_id=aid)
-        key = resolved.dedupe_key()
+        key = _artifact_identity(resolved.path, resolved.agent_id, workspace_dir)
         if key in seen:
             continue
         seen.add(key)

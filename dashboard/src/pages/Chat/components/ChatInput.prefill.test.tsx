@@ -59,6 +59,7 @@ vi.mock("../hooks/chatStore", () => ({
   readInputDraft: (agentId: string) =>
     agentId === "agent-2" ? "target expert draft" : "",
   writeInputDraft: vi.fn(),
+  onSteerRestore: () => () => undefined,
 }));
 
 vi.mock("./ChatInputPreviewBar", () => ({
@@ -266,6 +267,25 @@ describe("ChatInput prefill clear-on-send", () => {
     rerender(<ChatInput {...props} agentId="agent-2" />);
 
     expect(textarea.value).toBe("target expert draft");
+  });
+
+  it("uses a caller-provided placeholder in embedded panels", () => {
+    render(
+      <ChatInput
+        onSend={vi.fn()}
+        onCancel={vi.fn()}
+        onNewChat={vi.fn()}
+        isStreaming={false}
+        agentId="agent-1"
+        threadId="thread-1"
+        placeholder="描述你的企业，或上传资料让 AI 整理进企业上下文…"
+      />,
+    );
+
+    expect(screen.getByRole("textbox")).toHaveAttribute(
+      "placeholder",
+      "描述你的企业，或上传资料让 AI 整理进企业上下文…",
+    );
   });
 
   it("sends immediately in a team room while a turn is still streaming", () => {

@@ -17,6 +17,7 @@ AssistKind = Literal[
     "chat.prompt",
     "chat.thread_title",
     "expert.description",
+    "expert.greeting",
     "expert.welcome_message",
     "team.description",
     "team.welcome_message",

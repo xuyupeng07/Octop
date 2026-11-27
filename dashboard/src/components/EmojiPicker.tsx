@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { Input, Popover } from "antd";
+import { Popover } from "antd";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import { SUBAGENT_EMOJI_OPTIONS } from "../utils/subagentEmojis";
+import SearchField from "./SearchField";
 import styles from "./EmojiPicker.module.less";
 
 interface EmojiPickerProps {
@@ -33,13 +34,13 @@ export default function EmojiPicker({
 
   const panel = (
     <div className={styles.panel}>
-      <Input
-        allowClear
-        size="small"
+      <SearchField
+        size="sm"
+        clearable
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={setQuery}
         placeholder={t("common.emojiSearchPlaceholder")}
-        aria-label={t("common.emojiSearchPlaceholder")}
+        ariaLabel={t("common.emojiSearchPlaceholder")}
         className={styles.search}
       />
       <div

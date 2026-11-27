@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Input } from "antd";
+import SearchField from "../../../components/SearchField";
 import { Check } from "lucide-react";
 import cx from "classnames";
 import { isOwnedExpert } from "../../../utils/sharedExpert";
@@ -115,10 +115,10 @@ export default function TeamMemberPicker({
 
   return (
     <div className={styles.memberPicker}>
-      <Input
-        allowClear
+      <SearchField
+        clearable
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={setQuery}
         placeholder={t("experts.teams.membersSearch")}
       />
       <div className={styles.memberPickerMeta}>

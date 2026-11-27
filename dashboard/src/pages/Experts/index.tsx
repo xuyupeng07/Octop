@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Input, Tabs, Segmented, Tooltip } from "antd";
+import { Tabs, Segmented, Tooltip } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import {
@@ -31,14 +31,15 @@ import {
   List,
   Plus,
   RefreshCw,
-  Search,
   Store,
   Users,
 } from "lucide-react";
 import cx from "classnames";
 import PageShell from "../../layouts/PageShell";
+import { ExpertsTabBodySkeleton } from "../../components/PageSkeleton/skeletons/resources";
 import BetaBadge from "../../components/BetaBadge";
 import TabLabel from "../../components/TabLabel";
+import SearchField from "../../components/SearchField";
 import StreamSetupGuide from "../../components/StreamSetupGuide/StreamSetupGuide";
 import { useIsMobile } from "../../hooks/useIsMobile";
 import { request } from "../../api/request";
@@ -49,6 +50,7 @@ import {
 import { useAgent } from "../../context/AgentContext";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
 import { useCardTableView } from "../../hooks/useCardTableView";
+import { usePageActivation } from "../../hooks/usePageActivation";
 import type { OctopAgent } from "../../context/AgentContext";
 import { AgentCard } from "./components/AgentCard";
 import type { ExpertSummary } from "./components/ExpertCard";
@@ -130,7 +132,7 @@ export default function ExpertsPage() {
   const navigate = useNavigate();
   const lang: "zh" | "en" = i18n.language?.startsWith("zh") ? "zh" : "en";
   const isMobile = useIsMobile();
-  const { agents, refresh: refreshAgents } = useAgent();
+  const { agents, loading: agentsLoading, refresh: refreshAgents } = useAgent();
   const currentUser = useCurrentUser();
   const canAddCloudExpert =
     CLOUD_COLLAB_UI_ENABLED && navAllowed(currentUser, "bridge");
@@ -204,6 +206,10 @@ export default function ExpertsPage() {
       );
     }
   }, [t]);
+
+  usePageActivation(() => {
+    void refreshPublishedExperts();
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -446,13 +452,12 @@ export default function ExpertsPage() {
 
   const toolbarSearch = useMemo(
     () => (
-      <Input
+      <SearchField
         className={styles.toolbarSearch}
-        prefix={<Search size={14} />}
-        allowClear
+        clearable
         value={searchQuery}
         placeholder={t("experts.searchPlaceholder")}
-        onChange={(event) => setSearchQuery(event.target.value)}
+        onChange={setSearchQuery}
       />
     ),
     [searchQuery, t],
@@ -461,6 +466,9 @@ export default function ExpertsPage() {
   // ── Render helpers ─────────────────────────────────────────────
 
   const myExpertsContent = useMemo(() => {
+    if (agentsLoading && expertAgents.length === 0) {
+      return <ExpertsTabBodySkeleton />;
+    }
     if (expertAgents.length === 0) {
       return (
         <div
@@ -669,6 +677,7 @@ export default function ExpertsPage() {
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
+    agentsLoading,
     canAddCloudExpert,
     defaultCreating,
     expertAgents,
@@ -690,6 +699,9 @@ export default function ExpertsPage() {
   ]);
 
   const teamsContent = useMemo(() => {
+    if (agentsLoading && teamAgents.length === 0) {
+      return <ExpertsTabBodySkeleton />;
+    }
     if (teamAgents.length === 0) {
       const canCreate = localTeamMembers.length >= 2;
       return (
@@ -783,6 +795,7 @@ export default function ExpertsPage() {
       </>
     );
   }, [
+    agentsLoading,
     handleDeleted,
     handleStateChange,
     isMobile,

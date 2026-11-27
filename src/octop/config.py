@@ -121,6 +121,12 @@ class MobileCapabilities:
 @dataclass(frozen=True)
 class CapabilitiesConfig:
     mobile: MobileCapabilities = field(default_factory=MobileCapabilities)
+    # Surfaces kept in the tree but hidden by default. Operators opt in through
+    # ``config.json`` or ``OCTOP_ENABLE_REMOTE_DESKTOP`` /
+    # ``OCTOP_ENABLE_AGENT_COLLAB``; a hidden feature mounts neither its pages
+    # nor its HTTP router.
+    remote_desktop: bool = False
+    agent_collab: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,7 +213,11 @@ def _parse_capabilities_section(raw: object) -> CapabilitiesConfig:
     if not isinstance(raw, dict):
         raise ValueError("config.capabilities must be an object")
     mobile_raw = raw.get("mobile")
-    return CapabilitiesConfig(mobile=_parse_mobile_capabilities(mobile_raw))
+    return CapabilitiesConfig(
+        mobile=_parse_mobile_capabilities(mobile_raw),
+        remote_desktop=bool(raw.get("remote_desktop", False)),
+        agent_collab=bool(raw.get("agent_collab", False)),
+    )
 
 
 def _parse_backup_section(raw: object) -> BackupConfig:
@@ -636,25 +646,21 @@ def load_config(path: Path) -> OctopConfig:
     capabilities = _parse_capabilities_section(raw.get("capabilities"))
     if v := os.environ.get("OCTOP_ENABLE_MOBILE"):
         forced = _coerce_bool("OCTOP_ENABLE_MOBILE", v, capabilities.mobile.enabled)
-        capabilities = CapabilitiesConfig(
-            mobile=MobileCapabilities(
-                enabled=forced,
-                backend=capabilities.mobile.backend,
-                probed_at=capabilities.mobile.probed_at,
-                reason=capabilities.mobile.reason,
-            )
+        capabilities = replace(
+            capabilities,
+            mobile=replace(capabilities.mobile, enabled=forced),
         )
-
-    capabilities = _parse_capabilities_section(raw.get("capabilities"))
-    if v := os.environ.get("OCTOP_ENABLE_MOBILE"):
-        forced = _coerce_bool("OCTOP_ENABLE_MOBILE", v, capabilities.mobile.enabled)
-        capabilities = CapabilitiesConfig(
-            mobile=MobileCapabilities(
-                enabled=forced,
-                backend=capabilities.mobile.backend,
-                probed_at=capabilities.mobile.probed_at,
-                reason=capabilities.mobile.reason,
-            )
+    if v := os.environ.get("OCTOP_ENABLE_REMOTE_DESKTOP"):
+        capabilities = replace(
+            capabilities,
+            remote_desktop=_coerce_bool(
+                "OCTOP_ENABLE_REMOTE_DESKTOP", v, capabilities.remote_desktop
+            ),
+        )
+    if v := os.environ.get("OCTOP_ENABLE_AGENT_COLLAB"):
+        capabilities = replace(
+            capabilities,
+            agent_collab=_coerce_bool("OCTOP_ENABLE_AGENT_COLLAB", v, capabilities.agent_collab),
         )
 
     backup = _parse_backup_section(raw.get("backup"))

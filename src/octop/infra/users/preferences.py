@@ -23,6 +23,11 @@ PREFERENCES_KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 SIDEBAR_NAV_KEYS = frozenset(
     {
         "chat",
+        "company-context",
+        # Merged 专家与资源 entry (experts / skill packages / connectors /
+        # knowledge bases). The four legacy keys below stay valid so layouts
+        # saved before the merge still load.
+        "resources",
         "experts",
         "tasks",
         "token-usage",

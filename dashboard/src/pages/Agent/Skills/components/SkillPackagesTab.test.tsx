@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 
 vi.mock("../../../../api/modules/skillPackages", () => ({
@@ -35,7 +36,11 @@ vi.mock("react-i18next", () => {
   return {
     useTranslation: () => ({
       t,
-      i18n: { language: "zh", changeLanguage: () => Promise.resolve() },
+      i18n: {
+        language: "zh",
+        changeLanguage: () => Promise.resolve(),
+        exists: () => false,
+      },
     }),
     Trans: ({ children }: { children?: unknown }) => children,
   };
@@ -89,12 +94,14 @@ function makeDetail(
 
 function renderTab() {
   return render(
-    <SkillPackagesTab
-      agentId="a1"
-      skills={[]}
-      fetchSkills={vi.fn().mockResolvedValue(undefined)}
-      toggleEnabled={vi.fn().mockResolvedValue(true)}
-    />,
+    <MemoryRouter>
+      <SkillPackagesTab
+        agentId="a1"
+        skills={[]}
+        fetchSkills={vi.fn().mockResolvedValue(undefined)}
+        toggleEnabled={vi.fn().mockResolvedValue(true)}
+      />
+    </MemoryRouter>,
   );
 }
 

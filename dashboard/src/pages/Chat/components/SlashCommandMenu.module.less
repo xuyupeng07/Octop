@@ -1,0 +1,166 @@
+/* Slash / shortcut command palette (inline composer + "+" popover). */
+.root {
+  --slash-surface: var(--fn-bg-elevated, #fff);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* Inline palette shares the composer surface; the popover uses the elevated surface. */
+.rootInline {
+  --slash-surface: var(--fn-bg-primary, #fff);
+}
+
+.rootPopover {
+  --slash-surface: var(--fn-bg-elevated, #fff);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+
+  & + & {
+    margin-top: 2px;
+    padding-top: 4px;
+    border-top: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.05));
+  }
+}
+
+.groupTitle {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px 5px;
+  background: var(--slash-surface, #fff);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.03em;
+  color: var(--fn-text-secondary, #4b5563);
+  user-select: none;
+}
+
+.groupCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--fn-bg-secondary, #f7f8fa);
+  color: var(--fn-text-secondary, #4b5563);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+  opacity: 0.7;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fn-text-primary, #111827);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--fn-transition-fast, 0.12s ease),
+    box-shadow var(--fn-transition-fast, 0.12s ease);
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-color-brand, #e70013);
+    outline-offset: -2px;
+  }
+}
+
+.itemActive {
+  /* Neutral selection like a menu list: no brand tint, no leading rail. */
+  background: var(--fn-fill-hover, rgba(0, 0, 0, 0.04));
+}
+
+.item:hover:not(:disabled) {
+  background: var(--fn-fill-hover, rgba(0, 0, 0, 0.04));
+}
+
+.itemDisabled {
+  /* Dim just enough to read as unavailable — 0.4 made the whole list illegible. */
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--fn-bg-secondary, #f7f8fa);
+  color: var(--fn-text-secondary, #4b5563);
+}
+
+.itemText {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.itemName {
+  flex-shrink: 0;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.itemDesc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--fn-text-secondary, #4b5563);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Popover rows: leading icon + label + help; the usage badge would crowd it. */
+.rootPopover .item {
+  min-height: 36px;
+  padding: 6px 8px;
+
+  .itemCmd {
+    display: none;
+  }
+}
+
+.itemCmd {
+  flex-shrink: 0;
+  max-width: 42%;
+  overflow: hidden;
+  padding: 1px 7px;
+  border: 1px solid var(--fn-border-secondary, rgba(0, 0, 0, 0.06));
+  border-radius: 6px;
+  background: var(--fn-bg-secondary, #f7f8fa);
+  color: var(--fn-text-secondary, #4b5563);
+  font-family: var(--fn-font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 11px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

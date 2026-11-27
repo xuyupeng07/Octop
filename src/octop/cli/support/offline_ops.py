@@ -119,6 +119,9 @@ def create_user_offline(
         )
         if policies:
             svc.user_policy_repo.merge(uid, dict(policies))
+        from octop.infra.company_context.templates import ensure_starter_templates
+
+        ensure_starter_templates(svc.paths.root, uid)
         row = svc.user_repo.get(uid)
         assert row is not None
         return _user_row_to_dict(row)

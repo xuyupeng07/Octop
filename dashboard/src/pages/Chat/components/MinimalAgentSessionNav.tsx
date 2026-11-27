@@ -4,14 +4,15 @@ import { Dropdown, Tooltip } from "antd";
 import type { MenuProps } from "antd";
 import {
   ChevronRight,
+  FoldVertical,
   GitFork,
   MoreHorizontal,
   Pencil,
   Pin,
   PinOff,
-  Search,
   Share2,
   Trash2,
+  UnfoldVertical,
 } from "lucide-react";
 import cx from "classnames";
 import type { OctopAgent } from "../../../context/AgentContext";
@@ -21,31 +22,34 @@ import {
   deleteConversation,
 } from "../utils/deleteConversation";
 import { isAgentChatReady } from "../../../utils/agentError";
+import { useServerTimezone } from "../../../hooks/useServerTimezone";
+import { useMinuteTick } from "../../../hooks/useMinuteTick";
+import {
+  formatSessionTime,
+  sessionTimeLabel,
+} from "../../../utils/sessionTime";
 import { isImeComposing } from "../../../utils/ime";
+import SearchField from "../../../components/SearchField";
 import { sortSessions, toSession, type Session } from "../hooks/useSessions";
 import { openAgentUnread } from "../utils/openUnreadSession";
 import { saveSessionShared } from "../utils/shareSession";
 import { formatThreadTitle } from "../utils/threadTitle";
 import { onSessionEvent } from "../hooks/chatStore";
-import { useExpertSessionCatalog } from "../hooks/useExpertSessionCatalog";
+import {
+  SEARCH_THREAD_LIMIT,
+  useExpertSessionCatalog,
+} from "../hooks/useExpertSessionCatalog";
 import { useHiddenSharedExperts } from "../hooks/useHiddenSharedExperts";
 import HiddenExpertsToggle from "./HiddenExpertsToggle";
-import { useExpertSort } from "../hooks/useExpertSort";
-import { useChatNavDrawers } from "./ChatNavDrawers";
+import {
+  ChatNavSectionAction,
+  ChatNavSectionBody,
+  ChatNavSectionHeader,
+} from "./ChatNavSection";
 import { usePinnedExperts } from "../hooks/usePinnedExperts";
 import { useSessionWorkIds } from "../hooks/useSessionWorkIds";
 import { sortExpertsByPin } from "../utils/pinnedExpertsPrefs";
-import {
-  initialChatNavScope,
-  matchesChatNavScope,
-  type ChatNavScope,
-} from "../utils/chatNavScope";
 import AgentUnreadBadge from "./AgentUnreadBadge";
-import ChatNavScopeTabs, {
-  ChatNavCreateButton,
-  ChatNavScopeEmpty,
-} from "./ChatNavScopeTabs";
-import ExpertSortMenu from "./ExpertSortMenu";
 import {
   expertVisibleInNavSearch,
   matchesNavQuery,
@@ -54,7 +58,6 @@ import {
   resolveSessionWorkStatus,
   type SessionWorkStatus,
 } from "../utils/sessionWorkStatus";
-import { ExpertOwnerShareFlag } from "./SharedExpertHint";
 import RemoteExpertHint from "./RemoteExpertHint";
 import SessionShareMark from "./SessionShareMark";
 import SessionWorkStatusIcon from "./SessionWorkStatusIcon";
@@ -69,6 +72,9 @@ import styles from "../index.module.less";
 
 /** Default preview size per expert in minimal nav (matches session page size). */
 export const MINIMAL_AGENT_SESSION_PREVIEW = 10;
+
+/** Flat "recent chats" rows shown before "查看更多". */
+const RECENT_PREVIEW_COUNT = 8;
 
 function storedPreviewLimit(
   limits: Record<string, number>,
@@ -90,6 +96,8 @@ async function fetchAgentPreview(
 }
 
 const FOLDER_COLLAPSED_KEY = "octop:minimal-agent-folders-collapsed";
+/** Set once, after every expert has been default-collapsed for the first time. */
+const FOLDER_SEEDED_KEY = "octop:minimal-agent-folders-seeded-v1";
 
 function loadCollapsedFolders(): Set<string> {
   try {
@@ -134,6 +142,7 @@ interface MinimalAgentSessionNavProps {
 const PreviewSessionRow = memo(function PreviewSessionRow({
   session,
   isActive,
+  timeLabel = "",
   workStatus,
   onSelect,
   onDelete,
@@ -147,6 +156,8 @@ const PreviewSessionRow = memo(function PreviewSessionRow({
 }: {
   session: Session;
   isActive: boolean;
+  /** Relative "last active" text rendered at the end of the row. */
+  timeLabel?: string;
   workStatus: SessionWorkStatus;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void | Promise<boolean | null | void>;
@@ -184,8 +195,8 @@ const PreviewSessionRow = memo(function PreviewSessionRow({
     setIsEditing(false);
   }, [editValue, session.name, session.id, onRename]);
 
-  const itemForkDisabled = Boolean(forkDisabled) || !session.hasActivity;
-  const itemForkHint = !session.hasActivity
+  const itemForkDisabled = Boolean(forkDisabled) || !session.hasMessages;
+  const itemForkHint = !session.hasMessages
     ? t("chat.forkNoAssistant")
     : forkDisabledHint;
   const owned = session.owned !== false;
@@ -297,6 +308,9 @@ const PreviewSessionRow = memo(function PreviewSessionRow({
               owned={session.owned}
             />
           </span>
+          {timeLabel ? (
+            <span className={styles.sessionRowTime}>{timeLabel}</span>
+          ) : null}
           {session.pinned ? (
             <span
               className={styles.sessionRowPinIndicator}
@@ -345,11 +359,17 @@ export default function MinimalAgentSessionNav({
   activeForkDisabledHint,
 }: MinimalAgentSessionNavProps) {
   const { t } = useTranslation();
+  const tz = useServerTimezone();
+  const nowMs = useMinuteTick();
   const [byAgent, setByAgent] = useState<Record<string, Session[]>>({});
   const [hasMoreByAgent, setHasMoreByAgent] = useState<Record<string, boolean>>(
     {},
   );
   const [loadingMoreByAgent, setLoadingMoreByAgent] = useState<
+    Record<string, boolean>
+  >({});
+  /** Experts whose conversation list was paged past the default preview. */
+  const [expandedByAgent, setExpandedByAgent] = useState<
     Record<string, boolean>
   >({});
   const limitsRef = useRef<Record<string, number>>({});
@@ -359,9 +379,25 @@ export default function MinimalAgentSessionNav({
   const rosterRef = useRef("");
   const liveWorkingIds = useSessionWorkIds();
   const [loading, setLoading] = useState(false);
-  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() =>
-    loadCollapsedFolders(),
-  );
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => {
+    const stored = loadCollapsedFolders();
+    let seeded = false;
+    try {
+      seeded = localStorage.getItem(FOLDER_SEEDED_KEY) === "1";
+    } catch {
+      /* ignore */
+    }
+    if (!seeded && agents.length > 0) {
+      for (const agent of agents) stored.add(agent.agent_id);
+      saveCollapsedFolders(stored);
+      try {
+        localStorage.setItem(FOLDER_SEEDED_KEY, "1");
+      } catch {
+        /* ignore */
+      }
+    }
+    return stored;
+  });
   const agentKey = useMemo(
     () =>
       [...agents]
@@ -374,31 +410,26 @@ export default function MinimalAgentSessionNav({
   const [searchQuery, setSearchQuery] = useState("");
   const [editAgent, setEditAgent] = useState<OctopAgent | null>(null);
   const [showingHidden, setShowingHidden] = useState(false);
-  const [navScope, setNavScope] = useState<ChatNavScope>(() =>
-    initialChatNavScope(
-      agents.find((agent) => agent.agent_id === activeAgentId),
-    ),
-  );
+  const [recentExpanded, setRecentExpanded] = useState(false);
   const { pinnedIds, isPinned, togglePin } = usePinnedExperts();
-  const { mode: sortMode, setMode: setSortMode } = useExpertSort();
-  const navCreate = useChatNavDrawers();
   const { filterVisible, pickHidden, hide, unhide, canHide } =
     useHiddenSharedExperts();
   const hiddenAgents = useMemo(
-    () =>
-      sortExpertsByPin(pickHidden(agents), pinnedIds, sortMode).filter(
-        (agent) => matchesChatNavScope(agent, navScope),
-      ),
-    [agents, pickHidden, pinnedIds, navScope, sortMode],
+    () => sortExpertsByPin(pickHidden(agents), pinnedIds, "recent"),
+    [agents, pickHidden, pinnedIds],
   );
-  const sortedAgents = useMemo(() => {
-    const visible = filterVisible(agents);
-    return sortExpertsByPin(visible, pinnedIds, sortMode).filter((agent) =>
-      matchesChatNavScope(agent, navScope),
-    );
-  }, [agents, filterVisible, pinnedIds, navScope, sortMode]);
+  const sortedAgents = useMemo(
+    () => sortExpertsByPin(filterVisible(agents), pinnedIds, "recent"),
+    [agents, filterVisible, pinnedIds],
+  );
   const searching = searchQuery.trim().length > 0;
-  const catalog = useExpertSessionCatalog(sortedAgents, searching);
+  const catalog = useExpertSessionCatalog(sortedAgents, {
+    enabled: searching,
+    limit: SEARCH_THREAD_LIMIT,
+  });
+  /** Section bodies can be collapsed; both start open. */
+  const [recentSectionOpen, setRecentSectionOpen] = useState(true);
+  const [groupSectionOpen, setGroupSectionOpen] = useState(true);
   const visibleAgents = useMemo(() => {
     if (!searching) return sortedAgents;
     return sortedAgents.filter((agent) => {
@@ -453,40 +484,132 @@ export default function MinimalAgentSessionNav({
     return blocks;
   }, [hiddenAgents.length, listedHiddenAgents, showingHidden, visibleAgents]);
 
-  // Ensure the active expert folder stays open.
+  /** Newest conversations across every expert, for the flat "recent" block. */
+  const recentRows = useMemo(() => {
+    const rows: Array<{ agent: OctopAgent; session: Session }> = [];
+    for (const agent of visibleAgents) {
+      let source = searching
+        ? catalog.byAgent[agent.agent_id] ?? byAgent[agent.agent_id] ?? []
+        : byAgent[agent.agent_id] ?? [];
+      // The preview merge lands after the first paint; read the live store
+      // directly so a brand-new conversation shows in 最近对话 immediately.
+      if (agent.agent_id === activeAgentId && activeSessions.length > 0) {
+        const seen = new Set(source.map((session) => session.id));
+        source = [
+          ...source,
+          ...activeSessions.filter((session) => !seen.has(session.id)),
+        ];
+      }
+      for (const session of source) {
+        if (searching && !matchesNavQuery(session.name, searchQuery)) continue;
+        rows.push({ agent, session });
+      }
+    }
+    rows.sort((a, b) => {
+      if (a.session.pinned !== b.session.pinned) {
+        return a.session.pinned ? -1 : 1;
+      }
+      const aTime = a.session.updatedAt ? Date.parse(a.session.updatedAt) : 0;
+      const bTime = b.session.updatedAt ? Date.parse(b.session.updatedAt) : 0;
+      if (aTime !== bTime) return bTime - aTime;
+      return b.session.id.localeCompare(a.session.id);
+    });
+    return rows;
+  }, [
+    activeAgentId,
+    activeId,
+    activeSessions,
+    byAgent,
+    catalog.byAgent,
+    searchQuery,
+    searching,
+    visibleAgents,
+  ]);
+  const activeRecent =
+    activeAgentId && activeId
+      ? recentRows.find(
+          (row) =>
+            row.agent.agent_id === activeAgentId && row.session.id === activeId,
+        )
+      : undefined;
+  const recentBase =
+    searching || recentExpanded
+      ? recentRows
+      : recentRows.slice(0, RECENT_PREVIEW_COUNT);
+  const recentVisible =
+    activeRecent && !recentBase.includes(activeRecent)
+      ? [activeRecent, ...recentBase].slice(
+          0,
+          searching || recentExpanded ? undefined : RECENT_PREVIEW_COUNT,
+        )
+      : recentBase;
+  const recentHidden = searching
+    ? 0
+    : Math.max(0, recentRows.length - RECENT_PREVIEW_COUNT);
+
+  /** True when every listed expert's folder is collapsed. */
+  const allFoldersCollapsed = useMemo(
+    () =>
+      visibleAgents.length > 0 &&
+      visibleAgents.every((agent) => collapsedFolders.has(agent.agent_id)),
+    [collapsedFolders, visibleAgents],
+  );
+
+  const toggleAllFolders = useCallback(() => {
+    // Expanding every folder is useless while the section itself is folded.
+    if (allFoldersCollapsed) setGroupSectionOpen(true);
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      if (allFoldersCollapsed) {
+        for (const agent of visibleAgents) next.delete(agent.agent_id);
+      } else {
+        for (const agent of visibleAgents) next.add(agent.agent_id);
+      }
+      saveCollapsedFolders(next);
+      return next;
+    });
+  }, [allFoldersCollapsed, visibleAgents]);
+
+  // Seed the collapsed state once when the roster arrives asynchronously.
   useEffect(() => {
-    if (!activeAgentId) return;
+    if (!agentKey) return;
+    let seeded = false;
+    try {
+      seeded = localStorage.getItem(FOLDER_SEEDED_KEY) === "1";
+    } catch {
+      /* ignore */
+    }
+    if (seeded) return;
+    const ids = agentKey.split(",").filter(Boolean);
+    if (ids.length === 0) return;
     setCollapsedFolders((prev) => {
-      if (!prev.has(activeAgentId)) return prev;
       const next = new Set(prev);
-      next.delete(activeAgentId);
+      for (const id of ids) next.add(id);
       saveCollapsedFolders(next);
       return next;
     });
-  }, [activeAgentId]);
+    try {
+      localStorage.setItem(FOLDER_SEEDED_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+  }, [agentKey]);
 
-  const toggleFolder = useCallback((agentId: string) => {
-    setCollapsedFolders((prev) => {
-      const next = new Set(prev);
-      if (next.has(agentId)) next.delete(agentId);
-      else next.add(agentId);
-      saveCollapsedFolders(next);
-      return next;
-    });
-  }, []);
-
-  const openFolderAndSelect = useCallback(
+  /** Clicking the expert row toggles the folder; opening also selects it. */
+  const toggleFolderAndSelect = useCallback(
     (agentId: string) => {
+      const willOpen = collapsedFolders.has(agentId);
       setCollapsedFolders((prev) => {
-        if (!prev.has(agentId)) return prev;
         const next = new Set(prev);
-        next.delete(agentId);
+        if (next.has(agentId)) next.delete(agentId);
+        else next.add(agentId);
         saveCollapsedFolders(next);
         return next;
       });
-      onAgentSelect(agentId);
+      // Collapsing must not steal the open conversation; only opening selects.
+      if (willOpen) onAgentSelect(agentId);
     },
-    [onAgentSelect],
+    [collapsedFolders, onAgentSelect],
   );
 
   const applyPreview = useCallback(
@@ -534,6 +657,7 @@ export default function MinimalAgentSessionNav({
       setLoadingMoreByAgent((prev) => ({ ...prev, [agentId]: true }));
       try {
         await refreshAgentPreview(agentId, limit);
+        setExpandedByAgent((prev) => ({ ...prev, [agentId]: true }));
       } finally {
         delete requestedLimitsRef.current[agentId];
         loadingMoreRef.current.delete(agentId);
@@ -541,6 +665,26 @@ export default function MinimalAgentSessionNav({
       }
     },
     [refreshAgentPreview],
+  );
+
+  /** Back to the default preview size, keeping the expert folder open. */
+  const collapsePreview = useCallback(
+    (agentId: string) => {
+      delete limitsRef.current[agentId];
+      delete requestedLimitsRef.current[agentId];
+      setExpandedByAgent((prev) => ({ ...prev, [agentId]: false }));
+      void refreshAgentPreview(agentId, MINIMAL_AGENT_SESSION_PREVIEW);
+    },
+    [refreshAgentPreview],
+  );
+
+  const timeLabelFor = useCallback(
+    (session: Session) =>
+      formatSessionTime(
+        sessionTimeLabel(session.updatedAt, tz, new Date(nowMs)),
+        t,
+      ),
+    [nowMs, t, tz],
   );
 
   // Fetch preview threads for every expert (independent of classic session store).
@@ -707,231 +851,378 @@ export default function MinimalAgentSessionNav({
         onClose={() => setEditAgent(null)}
       />
       <div className={styles.sessionSearchWrap}>
-        <Search
-          size={14}
-          className={styles.sessionSearchIcon}
-          strokeWidth={2}
-        />
-        <input
-          type="search"
-          className={styles.sessionSearchInput}
+        <SearchField
+          size="sm"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={setSearchQuery}
           placeholder={t("chat.searchSessions", "搜索会话")}
-          aria-label={t("chat.searchSessions", "搜索会话")}
         />
       </div>
-      <div className={styles.sessionScopeRow}>
-        <ChatNavScopeTabs value={navScope} onChange={setNavScope} />
-      </div>
-      <div className={styles.sessionCreateRow}>
-        <ChatNavCreateButton
-          scope={navScope}
-          onCreate={() => navCreate.open(navScope)}
-        />
-        <ExpertSortMenu mode={sortMode} onChange={setSortMode} />
-      </div>
-      {navCreate.drawers}
-      {visibleAgents.length === 0 &&
-      (searching || loading || hiddenAgents.length === 0) ? (
-        searching ? (
+      {/* The search stays put; only the sections below scroll. */}
+      <div className={styles.minimalNavScroll}>
+        {recentRows.length > 0 ? (
+          <section className={styles.navSection}>
+            <ChatNavSectionHeader
+              title={t("chat.recentChats", "最近对话")}
+              open={recentSectionOpen}
+              onToggle={() => setRecentSectionOpen((open) => !open)}
+            />
+            <ChatNavSectionBody open={recentSectionOpen}>
+              {recentVisible.map(({ agent, session }) => (
+                <PreviewSessionRow
+                  key={`recent-${agent.agent_id}-${session.id}`}
+                  session={session}
+                  isActive={
+                    session.id === activeId && agent.agent_id === activeAgentId
+                  }
+                  timeLabel={
+                    timeLabelFor(session) ||
+                    (session.id === activeId && agent.agent_id === activeAgentId
+                      ? t("chat.sessionTime.now", "刚刚")
+                      : "")
+                  }
+                  workStatus={resolveSessionWorkStatus(session, liveWorkingIds)}
+                  onSelect={(id) => onSelect(id, agent.agent_id)}
+                  onDelete={(id) => handleDelete(agent.agent_id, id)}
+                  onRename={(id, name) =>
+                    handleRename(agent.agent_id, id, name)
+                  }
+                  onPin={(id, pinned) => handlePin(agent.agent_id, id, pinned)}
+                  onContribute={(id, contributed) =>
+                    handleContribute(agent.agent_id, id, contributed)
+                  }
+                  shareable={Boolean(agent.is_shared)}
+                  onFork={(id) => onFork(id, agent.agent_id)}
+                  forkDisabled={
+                    session.id === activeId && agent.agent_id === activeAgentId
+                      ? activeForkDisabled
+                      : undefined
+                  }
+                  forkDisabledHint={
+                    session.id === activeId && agent.agent_id === activeAgentId
+                      ? activeForkDisabledHint
+                      : undefined
+                  }
+                />
+              ))}
+              {!searching && (recentHidden > 0 || recentExpanded) ? (
+                <div className={styles.sessionListToggleRow}>
+                  {recentExpanded ? (
+                    <button
+                      type="button"
+                      className={styles.sessionListToggleButton}
+                      onClick={() => setRecentExpanded(false)}
+                    >
+                      {t("chat.collapse", "收起")}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.sessionListToggleButton}
+                      onClick={() => setRecentExpanded(true)}
+                    >
+                      {`${t("chat.viewMore", "查看更多")} (${recentHidden})`}
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </ChatNavSectionBody>
+          </section>
+        ) : null}
+        {visibleAgents.length === 0 && searching ? (
           <div className={styles.minimalAgentEmpty}>
             {catalog.loading
               ? t("common.loading")
               : t("chat.noSearchResults", "没有匹配的会话")}
           </div>
-        ) : (
-          <ChatNavScopeEmpty
-            scope={navScope}
-            onCreate={() => navCreate.open(navScope)}
-          />
-        )
-      ) : null}
-      {navBlocks.map((block) => {
-        if (block.kind === "toggle") {
-          return (
-            <HiddenExpertsToggle
-              key={block.key}
-              expanded={showingHidden}
-              count={hiddenAgents.length}
-              onToggle={() => setShowingHidden((open) => !open)}
-            />
-          );
-        }
-        const agent = block.agent;
-        const preview = byAgent[agent.agent_id] ?? [];
-        const catalogList = catalog.byAgent[agent.agent_id] ?? [];
-        const live =
-          agent.agent_id === activeAgentId && activeSessions.length > 0
-            ? activeSessions
-            : null;
-        const source = searching
-          ? live && live.length >= catalogList.length
-            ? live
-            : catalogList.length > 0
-            ? catalogList
-            : preview
-          : preview;
-        const list = searching
-          ? source.filter((session) =>
-              matchesNavQuery(session.name, searchQuery),
-            )
-          : source;
-        const ready = isAgentChatReady(agent.state);
-        const expanded = searching
-          ? list.length > 0
-          : !collapsedFolders.has(agent.agent_id);
-
-        return (
-          <section key={block.key} className={styles.minimalAgentSection}>
-            <div className={styles.minimalAgentHeader}>
-              <span className={styles.minimalAgentIconSlot}>
+        ) : null}
+        {visibleAgents.length === 0 &&
+        !searching &&
+        !loading &&
+        hiddenAgents.length === 0 ? (
+          <div className={styles.minimalAgentEmpty}>
+            {t("chat.noAgentsHint")}
+          </div>
+        ) : null}
+        {visibleAgents.length > 0 || hiddenAgents.length > 0 ? (
+          <section className={styles.navSection}>
+            <ChatNavSectionHeader
+              title={t("chat.expertGroups", "专家分组")}
+              open={groupSectionOpen}
+              onToggle={() => setGroupSectionOpen((open) => !open)}
+              actions={
                 <Tooltip
                   title={
-                    expanded ? t("nav.collapseSidebar") : t("nav.expandSidebar")
+                    allFoldersCollapsed
+                      ? t("chat.expandAllGroups", "展开所有分组")
+                      : t("chat.collapseAllGroups", "折叠所有分组")
                   }
-                  placement="right"
                   mouseEnterDelay={0.35}
                 >
-                  <button
-                    type="button"
-                    className={styles.minimalAgentChevronBtn}
-                    aria-expanded={expanded}
-                    aria-label={
-                      expanded
-                        ? t("nav.collapseSidebar")
-                        : t("nav.expandSidebar")
-                    }
-                    onClick={() => toggleFolder(agent.agent_id)}
-                  >
-                    <ChevronRight
-                      size={14}
-                      strokeWidth={2}
-                      className={cx(
-                        styles.minimalAgentChevron,
-                        expanded && styles.minimalAgentChevronOpen,
+                  <span>
+                    <ChatNavSectionAction
+                      label={
+                        allFoldersCollapsed
+                          ? t("chat.expandAllGroups", "展开所有分组")
+                          : t("chat.collapseAllGroups", "折叠所有分组")
+                      }
+                      onClick={toggleAllFolders}
+                    >
+                      {allFoldersCollapsed ? (
+                        <UnfoldVertical size={14} />
+                      ) : (
+                        <FoldVertical size={14} />
                       )}
-                      aria-hidden
-                    />
-                  </button>
+                    </ChatNavSectionAction>
+                  </span>
                 </Tooltip>
-              </span>
-              <button
-                type="button"
-                className={styles.minimalAgentFolderBtn}
-                onClick={() => openFolderAndSelect(agent.agent_id)}
-              >
-                <span className={styles.agentNameCluster}>
-                  <ExpertNameLabel
-                    name={agent.name}
-                    className={styles.minimalAgentName}
-                  />
-                  <ExpertOwnerShareFlag agent={agent} />
-                  <ExpertPinMark pinned={isPinned(agent.agent_id)} />
-                  <TeamChatBadge agent={agent} compact />
-                  <RemoteExpertHint agent={agent} compact />
-                </span>
-              </button>
-              <AgentUnreadBadge
-                count={agent.unread_count ?? 0}
-                onOpen={() => {
-                  void openAgentUnread(agent.agent_id, list, onSelect);
-                }}
-              />
-              <ExpertNavActions
-                variant="minimal"
-                pinned={isPinned(agent.agent_id)}
-                onTogglePin={() => togglePin(agent.agent_id)}
-                onNewChat={() => onNewChat(agent.agent_id)}
-                onEdit={
-                  canEditExpertFromChat(agent)
-                    ? () => setEditAgent(agent)
-                    : undefined
+              }
+            />
+            <ChatNavSectionBody open={groupSectionOpen}>
+              {navBlocks.map((block) => {
+                if (block.kind === "toggle") {
+                  return (
+                    <HiddenExpertsToggle
+                      key={block.key}
+                      expanded={showingHidden}
+                      count={hiddenAgents.length}
+                      onToggle={() => setShowingHidden((open) => !open)}
+                    />
+                  );
                 }
-                editingTeam={isTeamAgent(agent)}
-                onHide={
-                  canHide(agent) &&
-                  !hiddenAgents.some((row) => row.agent_id === agent.agent_id)
-                    ? () => hide(agent.agent_id)
-                    : undefined
-                }
-                onUnhide={
-                  hiddenAgents.some((row) => row.agent_id === agent.agent_id)
-                    ? () => unhide(agent.agent_id)
-                    : undefined
-                }
-              />
-            </div>
+                const agent = block.agent;
+                const preview = byAgent[agent.agent_id] ?? [];
+                const catalogList = catalog.byAgent[agent.agent_id] ?? [];
+                const live =
+                  agent.agent_id === activeAgentId && activeSessions.length > 0
+                    ? activeSessions
+                    : null;
+                const source = searching
+                  ? live && live.length >= catalogList.length
+                    ? live
+                    : catalogList.length > 0
+                    ? catalogList
+                    : preview
+                  : preview;
+                const list = searching
+                  ? source.filter((session) =>
+                      matchesNavQuery(session.name, searchQuery),
+                    )
+                  : source;
+                const ready = isAgentChatReady(agent.state);
+                const expanded = searching
+                  ? list.length > 0
+                  : !collapsedFolders.has(agent.agent_id);
 
-            {expanded ? (
-              <div className={styles.minimalAgentSessions}>
-                {!ready ? (
-                  <div className={styles.minimalAgentEmpty}>
-                    {t("chat.agentNotRunningHint")}
-                  </div>
-                ) : loading && list.length === 0 ? (
-                  <div className={styles.minimalAgentEmpty}>
-                    {t("common.loading")}
-                  </div>
-                ) : list.length === 0 ? (
-                  <div className={styles.minimalAgentEmpty}>
-                    {t("chat.noSessionsYet", "直接发消息即可开始对话")}
-                  </div>
-                ) : (
-                  <>
-                    {list.map((session) => (
-                      <PreviewSessionRow
-                        key={session.id}
-                        session={session}
-                        isActive={session.id === activeId}
-                        workStatus={resolveSessionWorkStatus(
-                          session,
-                          liveWorkingIds,
-                        )}
-                        onSelect={(id) => onSelect(id, agent.agent_id)}
-                        onDelete={(id) => handleDelete(agent.agent_id, id)}
-                        onRename={(id, name) =>
-                          handleRename(agent.agent_id, id, name)
-                        }
-                        onPin={(id, pinned) =>
-                          handlePin(agent.agent_id, id, pinned)
-                        }
-                        onContribute={(id, contributed) =>
-                          handleContribute(agent.agent_id, id, contributed)
-                        }
-                        shareable={Boolean(agent.is_shared)}
-                        onFork={(id) => onFork(id, agent.agent_id)}
-                        forkDisabled={
-                          session.id === activeId
-                            ? activeForkDisabled
+                return (
+                  <section
+                    key={block.key}
+                    className={styles.minimalAgentSection}
+                  >
+                    <div
+                      className={styles.minimalAgentHeader}
+                      onClick={() => toggleFolderAndSelect(agent.agent_id)}
+                    >
+                      <span className={styles.minimalAgentIconSlot}>
+                        <Tooltip
+                          title={
+                            expanded
+                              ? t("nav.collapseSidebar")
+                              : t("nav.expandSidebar")
+                          }
+                          placement="right"
+                          mouseEnterDelay={0.35}
+                        >
+                          <button
+                            type="button"
+                            className={styles.minimalAgentChevronBtn}
+                            aria-expanded={expanded}
+                            aria-label={
+                              expanded
+                                ? t("nav.collapseSidebar")
+                                : t("nav.expandSidebar")
+                            }
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleFolderAndSelect(agent.agent_id);
+                            }}
+                          >
+                            <ChevronRight
+                              size={14}
+                              strokeWidth={2}
+                              className={cx(
+                                styles.minimalAgentChevron,
+                                expanded && styles.minimalAgentChevronOpen,
+                              )}
+                              aria-hidden
+                            />
+                          </button>
+                        </Tooltip>
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.minimalAgentFolderBtn}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          toggleFolderAndSelect(agent.agent_id);
+                        }}
+                      >
+                        <span className={styles.agentNameCluster}>
+                          <ExpertNameLabel
+                            name={agent.name}
+                            className={styles.minimalAgentName}
+                          />
+                          <ExpertPinMark pinned={isPinned(agent.agent_id)} />
+                          <TeamChatBadge agent={agent} compact />
+                          <RemoteExpertHint agent={agent} compact />
+                        </span>
+                      </button>
+                      <AgentUnreadBadge
+                        count={agent.unread_count ?? 0}
+                        onOpen={() => {
+                          void openAgentUnread(agent.agent_id, list, onSelect);
+                        }}
+                      />
+                      <ExpertNavActions
+                        variant="minimal"
+                        pinned={isPinned(agent.agent_id)}
+                        onTogglePin={() => togglePin(agent.agent_id)}
+                        onNewChat={() => onNewChat(agent.agent_id)}
+                        onEdit={
+                          canEditExpertFromChat(agent)
+                            ? () => setEditAgent(agent)
                             : undefined
                         }
-                        forkDisabledHint={
-                          session.id === activeId
-                            ? activeForkDisabledHint
+                        editingTeam={isTeamAgent(agent)}
+                        onHide={
+                          canHide(agent) &&
+                          !hiddenAgents.some(
+                            (row) => row.agent_id === agent.agent_id,
+                          )
+                            ? () => hide(agent.agent_id)
+                            : undefined
+                        }
+                        onUnhide={
+                          hiddenAgents.some(
+                            (row) => row.agent_id === agent.agent_id,
+                          )
+                            ? () => unhide(agent.agent_id)
                             : undefined
                         }
                       />
-                    ))}
-                    {!searching && hasMoreByAgent[agent.agent_id] ? (
-                      <button
-                        type="button"
-                        className={styles.sessionLoadMore}
-                        onClick={() => void loadMore(agent.agent_id)}
-                        disabled={loadingMoreByAgent[agent.agent_id]}
-                      >
-                        {loadingMoreByAgent[agent.agent_id]
-                          ? t("common.loading")
-                          : t("chat.expandMore", "展开更多")}
-                      </button>
+                    </div>
+
+                    {expanded ? (
+                      <div className={styles.minimalAgentSessions}>
+                        {!ready ? (
+                          <div className={styles.minimalAgentEmpty}>
+                            {t("chat.agentNotRunningHint")}
+                          </div>
+                        ) : loading && list.length === 0 ? (
+                          <div className={styles.minimalAgentEmpty}>
+                            {t("common.loading")}
+                          </div>
+                        ) : list.length === 0 ? (
+                          <div className={styles.minimalAgentEmpty}>
+                            {t("chat.noSessionsYet", "直接发消息即可开始对话")}
+                          </div>
+                        ) : (
+                          <>
+                            {list.map((session) => (
+                              <PreviewSessionRow
+                                key={session.id}
+                                session={session}
+                                isActive={session.id === activeId}
+                                timeLabel={timeLabelFor(session)}
+                                workStatus={resolveSessionWorkStatus(
+                                  session,
+                                  liveWorkingIds,
+                                )}
+                                onSelect={(id) => onSelect(id, agent.agent_id)}
+                                onDelete={(id) =>
+                                  handleDelete(agent.agent_id, id)
+                                }
+                                onRename={(id, name) =>
+                                  handleRename(agent.agent_id, id, name)
+                                }
+                                onPin={(id, pinned) =>
+                                  handlePin(agent.agent_id, id, pinned)
+                                }
+                                onContribute={(id, contributed) =>
+                                  handleContribute(
+                                    agent.agent_id,
+                                    id,
+                                    contributed,
+                                  )
+                                }
+                                shareable={Boolean(agent.is_shared)}
+                                onFork={(id) => onFork(id, agent.agent_id)}
+                                forkDisabled={
+                                  session.id === activeId
+                                    ? activeForkDisabled
+                                    : undefined
+                                }
+                                forkDisabledHint={
+                                  session.id === activeId
+                                    ? activeForkDisabledHint
+                                    : undefined
+                                }
+                              />
+                            ))}
+                            {!searching &&
+                            (hasMoreByAgent[agent.agent_id] ||
+                              expandedByAgent[agent.agent_id]) ? (
+                              <div className={styles.sessionListToggleRow}>
+                                {hasMoreByAgent[agent.agent_id] ? (
+                                  <button
+                                    type="button"
+                                    className={styles.sessionListToggleButton}
+                                    onClick={() =>
+                                      void loadMore(agent.agent_id)
+                                    }
+                                    disabled={
+                                      loadingMoreByAgent[agent.agent_id]
+                                    }
+                                  >
+                                    {loadingMoreByAgent[agent.agent_id]
+                                      ? t("common.loading")
+                                      : t("chat.viewMore", "查看更多")}
+                                  </button>
+                                ) : null}
+                                {expandedByAgent[agent.agent_id] ? (
+                                  <>
+                                    {hasMoreByAgent[agent.agent_id] ? (
+                                      <span
+                                        className={
+                                          styles.sessionListToggleDivider
+                                        }
+                                        aria-hidden
+                                      />
+                                    ) : null}
+                                    <button
+                                      type="button"
+                                      className={styles.sessionListToggleButton}
+                                      onClick={() =>
+                                        collapsePreview(agent.agent_id)
+                                      }
+                                    >
+                                      {t("chat.collapse", "收起")}
+                                    </button>
+                                  </>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
                     ) : null}
-                  </>
-                )}
-              </div>
-            ) : null}
+                  </section>
+                );
+              })}
+            </ChatNavSectionBody>
           </section>
-        );
-      })}
+        ) : null}
+      </div>
     </div>
   );
 }

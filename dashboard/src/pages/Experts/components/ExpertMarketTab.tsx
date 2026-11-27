@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { Button, Drawer, Input, Result, Spin, Tag, Tooltip } from "antd";
+import { Button, Drawer, Result, Spin, Tag, Tooltip } from "antd";
 import { message } from "@/utils/antdMessage";
 
 import {
@@ -9,13 +9,13 @@ import {
   Download,
   Layers,
   RefreshCw,
-  Search,
   Zap,
 } from "lucide-react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import PillScroller from "../../../components/PillScroller";
+import SearchField from "../../../components/SearchField";
 import {
   expertMarketApi,
   type ExpertMarketQuickPrompt,
@@ -25,7 +25,7 @@ import type { PublishedExpert } from "../../../api/modules/publishedExperts";
 import { PublishedExpertCard } from "./PublishedExpertCard";
 import { OctopEmptyMascot } from "../../../components/EmptyState";
 import { FadeInImg } from "../../../components/FadeInImg";
-import { CardSkeleton } from "../../../components/Skeleton";
+import { MarketCardsGridSkeleton } from "../../../components/PageSkeleton/skeletons/resources";
 import Markdown from "../../../components/Markdown/LazyMarkdown";
 import { apiErrorMessage } from "../../../utils/apiError";
 import { isCatalogNetworkError } from "../../../utils/networkError";
@@ -302,13 +302,12 @@ export default function ExpertMarketTab({
           <div
             className={cx(styles.gridToolbarRight, styles.marketToolbarRight)}
           >
-            <Input
+            <SearchField
               className={styles.marketSearch}
-              prefix={<Search size={14} />}
-              allowClear
+              clearable
               value={keyword}
               placeholder={t("experts.marketSearchPlaceholder")}
-              onChange={(e) => setKeyword(e.target.value)}
+              onChange={setKeyword}
             />
             <button
               className={styles.toolbarIconBtn}
@@ -384,17 +383,7 @@ export default function ExpertMarketTab({
       ) : (
         <>
           {marketAwaiting ? (
-            <div className={styles.loadingSkeleton}>
-              <CardSkeleton
-                count={6}
-                containerStyle={{
-                  gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
-                  rowGap: 16,
-                  columnGap: 12,
-                  padding: "20px 0 24px",
-                }}
-              />
-            </div>
+            <MarketCardsGridSkeleton count={6} />
           ) : visibleItems.length === 0 ? (
             <div className={styles.emptyState}>
               <Layers size={48} style={{ color: "var(--fn-text-tertiary)" }} />

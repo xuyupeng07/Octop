@@ -7,15 +7,12 @@ import styles from "./splash.module.less";
 
 /**
  * Splash of the Early Window (§4). It owns no state: the main process loads the
- * Dashboard into this same window once ``/api/health`` is green, or replaces this
- * page with the failure Result.
+ * Dashboard into this same window once ``/api/health`` is green, or replaces
+ * this page with the failure Result.
  *
- * The sidecar can take ten seconds or more on a cold start, so the page has to
- * read as "working", not as "stuck on a blank screen": the horizontal lockup
- * above the shared arc and one line saying what is being waited on, plus the
- * build number at the bottom for support.
- *
- * 顶部 58px 的拖动热区由 base.less 提供，正文区域不参与窗口拖动。
+ * A cold start can hold this page for ten seconds or more, so the lockup sits
+ * above the shared loading arc. The 58px drag strip above the page comes from
+ * ``base.less``.
  */
 function Splash() {
   const version = new URLSearchParams(window.location.search).get("version");
@@ -24,24 +21,23 @@ function Splash() {
     <main className={styles.splash} role="status" aria-live="polite">
       <LinuxWindowControls />
       <div className={styles.stack}>
+        <div className={styles.halo} aria-hidden="true" />
         <img
           className={`${styles.logo} ${styles.logoLight}`}
           src={logoDarkUrl}
-          alt="Octop"
-          height={72}
+          alt="品誉 AI 专家团"
         />
         <img
           className={`${styles.logo} ${styles.logoDark}`}
           src={logoWhiteUrl}
-          alt="Octop"
-          height={72}
+          alt="品誉 AI 专家团"
         />
-        <p className={styles.status}>
+        <p className={styles.loading}>
           <span className={styles.spinner} aria-hidden="true">
             <span className={styles.track} />
             <span className={styles.ring} />
           </span>
-          正在启动服务…
+          加载中
         </p>
       </div>
       {version ? <p className={styles.version}>{version}</p> : null}

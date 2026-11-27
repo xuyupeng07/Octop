@@ -260,62 +260,13 @@
   align-items: stretch;
 }
 
-.splitHandle {
+/* Width divider line matches every other rail (RailEdgeControl). */
+.splitDivider {
   position: relative;
-  width: 10px;
-  flex-shrink: 0;
-  cursor: col-resize;
+  flex: 0 0 0;
+  width: 0;
+  align-self: stretch;
   z-index: 2;
-  touch-action: none;
-  user-select: none;
-  background: var(--fn-bg-secondary);
-  border-left: 1px solid var(--fn-border-secondary);
-  border-right: 1px solid var(--fn-border-secondary);
-  transition: background-color 120ms ease-out;
-
-  /* Wider hit target */
-  &::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -6px;
-    right: -6px;
-  }
-
-  &::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 4px;
-    height: 40px;
-    border-radius: 999px;
-    background: var(--fn-text-tertiary, rgba(0, 0, 0, 0.35));
-    box-shadow: 0 0 0 1px var(--fn-border-secondary);
-    transition:
-      background-color 120ms ease-out,
-      box-shadow 120ms ease-out,
-      height 120ms ease-out;
-  }
-
-  &:hover,
-  &:active {
-    background: var(
-      --fn-bg-hover,
-      color-mix(in srgb, var(--fn-text-primary) 4%, transparent)
-    );
-    border-left-color: var(--fn-color-brand, #1677ff);
-    border-right-color: var(--fn-color-brand, #1677ff);
-
-    &::after {
-      height: 48px;
-      background: var(--fn-color-brand, #1677ff);
-      box-shadow: 0 0 0 1px
-        color-mix(in srgb, var(--fn-color-brand, #1677ff) 35%, transparent);
-    }
-  }
 }
 
 .splitShellPane {

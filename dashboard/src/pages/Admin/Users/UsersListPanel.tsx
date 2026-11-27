@@ -38,6 +38,7 @@ import {
 } from "antd";
 import { message } from "@/utils/antdMessage";
 import { ResizableTable } from "@/components/ResizableTable";
+import SearchField from "@/components/SearchField";
 
 import {
   Bot,
@@ -58,11 +59,11 @@ import {
   Power,
   PowerOff,
   RefreshCw,
-  Search,
   ShieldCheck,
   Trash2,
   User,
   Mail,
+  Phone,
   Monitor,
   X,
 } from "lucide-react";
@@ -82,10 +83,12 @@ import { preferencesApi } from "../../../api/modules/preferences";
 import type { SidebarNavLayout } from "../../../layouts/sidebarNavLayout";
 import { buildPermissionPickerGroups } from "./permissionPickerLayout";
 import { useCardTableView } from "../../../hooks/useCardTableView";
+import { usePageActivation } from "../../../hooks/usePageActivation";
 import { useSetCurrentUser } from "../../../hooks/useCurrentUser";
 import { useIsMobile } from "../../../hooks/useIsMobile";
 import { useServerTimezone } from "../../../hooks/useServerTimezone";
 import { apiErrorMessage } from "../../../utils/apiError";
+import { isValidPhone, normalizePhone } from "../../../utils/phone";
 import {
   calendarDaysAgo,
   formatServerDateTime,
@@ -122,6 +125,7 @@ interface UserRow {
   role: string;
   display_name: string | null;
   email?: string | null;
+  phone?: string | null;
   has_password?: boolean;
   sso_linked?: boolean;
   directory?: boolean;
@@ -216,12 +220,11 @@ function ExpertTemplatePicker({
 
   return (
     <div className={styles.expertTemplatePicker}>
-      <Input
-        allowClear
+      <SearchField
+        clearable
         value={query}
-        prefix={<Search size={14} />}
         placeholder={t("experts.searchPlaceholder")}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={setQuery}
       />
       <div
         ref={listRef}
@@ -286,6 +289,7 @@ interface CreateValues extends PolicyFormValues {
   username: string;
   display_name?: string;
   email?: string;
+  phone?: string;
   directory?: boolean;
   password?: string;
   confirm?: string;
@@ -299,6 +303,7 @@ interface CreateValues extends PolicyFormValues {
 interface EditValues extends PolicyFormValues {
   display_name?: string;
   email?: string;
+  phone?: string;
   role: string;
   permissions?: string[];
   role_name?: string | null;
@@ -1426,6 +1431,7 @@ function UserCardGrid({
         const isLocked = remaining > 0;
         const failedCount = row.login_failed_count ?? 0;
         const cardLead = [
+          row.phone?.trim(),
           row.email?.trim() || t("adminUsers.noEmail"),
           row.created_at ? formatUserTs(row.created_at, timeZone) : "",
         ]
@@ -1724,7 +1730,10 @@ export default function UsersListPanel() {
   const [batchTokenForm] = Form.useForm<BatchTokenFormValues>();
   const [batchMaxAgentsOpen, setBatchMaxAgentsOpen] = useState(false);
   const [batchMaxAgentsForm] = Form.useForm<BatchMaxAgentsFormValues>();
-  const { viewMode, setViewMode, showCardView } = useCardTableView("table");
+  const { viewMode, setViewMode, showCardView } = useCardTableView(
+    "table",
+    "octop:admin-users:view",
+  );
   const [permCatalog, setPermCatalog] = useState<PermissionCatalogItem[]>([]);
   const [userRoles, setUserRoles] = useState<UserRole[]>([]);
   const [fsTreeRoots, setFsTreeRoots] = useState<string[]>([HOST_FS_ROOT]);
@@ -1799,11 +1808,13 @@ export default function UsersListPanel() {
       const username = row.username.toLowerCase();
       const displayName = (row.display_name ?? "").trim().toLowerCase();
       const email = (row.email ?? "").trim().toLowerCase();
+      const phone = (row.phone ?? "").trim().toLowerCase();
       const roleName = (row.role_name ?? "").trim().toLowerCase();
       return (
         username.includes(query) ||
         displayName.includes(query) ||
         email.includes(query) ||
+        phone.includes(query) ||
         roleName.includes(query)
       );
     });
@@ -1842,17 +1853,20 @@ export default function UsersListPanel() {
     [filteredRows],
   );
 
-  const refreshUsers = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await request<UserRow[]>("/users");
-      setRows(data);
-    } catch (err) {
-      message.error(apiErrorMessage(err, t("adminUsers.loadFailed"), t));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  const refreshUsers = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!options?.silent) setLoading(true);
+      try {
+        const data = await request<UserRow[]>("/users");
+        setRows(data);
+      } catch (err) {
+        message.error(apiErrorMessage(err, t("adminUsers.loadFailed"), t));
+      } finally {
+        if (!options?.silent) setLoading(false);
+      }
+    },
+    [t],
+  );
 
   const reportBatchResult = useCallback(
     (body: BatchResponse) => {
@@ -1997,18 +2011,21 @@ export default function UsersListPanel() {
     if (anyExpired) void refreshUsers();
   }, [hasLockedUser, nowSec, rows, refreshUsers]);
 
-  const refreshAgents = useCallback(async () => {
-    setAgentsLoading(true);
-    try {
-      const data = await request<OctopAgent[]>("/agents?scope=all");
-      setAgents(data);
-    } catch (err) {
-      message.error(apiErrorMessage(err, t("adminUsers.loadFailed"), t));
-      setAgents([]);
-    } finally {
-      setAgentsLoading(false);
-    }
-  }, [t]);
+  const refreshAgents = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!options?.silent) setAgentsLoading(true);
+      try {
+        const data = await request<OctopAgent[]>("/agents?scope=all");
+        setAgents(data);
+      } catch (err) {
+        message.error(apiErrorMessage(err, t("adminUsers.loadFailed"), t));
+        setAgents([]);
+      } finally {
+        if (!options?.silent) setAgentsLoading(false);
+      }
+    },
+    [t],
+  );
 
   const patchAgent = useCallback(
     (agentId: string, patch: Partial<OctopAgent>) => {
@@ -2052,9 +2069,17 @@ export default function UsersListPanel() {
     [patchAgent, refreshAgents],
   );
 
-  const refreshAll = useCallback(async () => {
-    await Promise.all([refreshUsers(), refreshAgents()]);
-  }, [refreshUsers, refreshAgents]);
+  const refreshAll = useCallback(
+    async (options?: { silent?: boolean }) => {
+      await Promise.all([refreshUsers(options), refreshAgents(options)]);
+    },
+    [refreshUsers, refreshAgents],
+  );
+
+  // Keep-alive page: refresh quietly on return, never flash the table.
+  usePageActivation(() => {
+    void refreshAll({ silent: true });
+  });
 
   useEffect(() => {
     void refreshAll();
@@ -2142,6 +2167,7 @@ export default function UsersListPanel() {
           username: values.username,
           display_name: values.display_name?.trim() || null,
           email: values.email?.trim() || null,
+          phone: values.phone ? normalizePhone(values.phone) : null,
           ...(values.directory
             ? { directory: true }
             : { password: values.password }),
@@ -2231,6 +2257,7 @@ export default function UsersListPanel() {
     editForm.setFieldsValue({
       display_name: row.display_name ?? "",
       email: row.email ?? "",
+      phone: row.phone ?? "",
       role: matched?.user_role_id ?? row.role,
       permissions: [...(row.permissions ?? [])],
       role_name: row.role_name ?? matched?.user_role_name ?? undefined,
@@ -2285,6 +2312,7 @@ export default function UsersListPanel() {
         body: JSON.stringify({
           display_name: values.display_name?.trim() || null,
           email: values.email?.trim() || null,
+          phone: values.phone ? normalizePhone(values.phone) : null,
           role: values.role,
           permissions: values.role === "admin" ? [] : values.permissions ?? [],
           role_name: values.role_name?.trim() || null,
@@ -2371,11 +2399,10 @@ export default function UsersListPanel() {
                 {t("adminUsers.batchSelectAll")}
               </Checkbox>
             ) : null}
-            <Input
-              allowClear
-              prefix={<Search size={14} />}
+            <SearchField
+              clearable
               value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
+              onChange={setSearchQuery}
               placeholder={t("adminUsers.searchPlaceholder")}
               className={styles.userSearch}
             />
@@ -2521,7 +2548,7 @@ export default function UsersListPanel() {
           loading={loading}
           dataSource={filteredRows}
           pagination={false}
-          scroll={{ x: 1540 }}
+          scroll={{ x: 1690 }}
           rowSelection={{
             selectedRowKeys: selectedIds,
             onChange: (keys) => setSelectedIds(keys.map((key) => Number(key))),
@@ -2572,6 +2599,16 @@ export default function UsersListPanel() {
               render: (_, row) => (
                 <span className={styles.userCellMuted}>
                   {row.email?.trim() || "—"}
+                </span>
+              ),
+            },
+            {
+              title: t("adminUsers.colPhone"),
+              width: 150,
+              ellipsis: true,
+              render: (_, row) => (
+                <span className={styles.userCellMuted}>
+                  {row.phone?.trim() || "—"}
                 </span>
               ),
             },
@@ -2914,6 +2951,26 @@ export default function UsersListPanel() {
               />
             </Form.Item>
             <Form.Item
+              label={t("adminUsers.formPhone")}
+              name="phone"
+              rules={[
+                {
+                  validator(_, value: string) {
+                    if (!value || isValidPhone(value)) return Promise.resolve();
+                    return Promise.reject(
+                      new Error(t("adminUsers.formPhoneInvalid")),
+                    );
+                  },
+                },
+              ]}
+            >
+              <Input
+                prefix={<Phone {...FIELD_ICON_PROPS} />}
+                type="tel"
+                autoComplete="tel"
+              />
+            </Form.Item>
+            <Form.Item
               name="directory"
               label={t("adminUsers.formDirectory")}
               extra={t("adminUsers.formDirectoryHint")}
@@ -3178,6 +3235,26 @@ export default function UsersListPanel() {
                 prefix={<Mail {...FIELD_ICON_PROPS} />}
                 type="email"
                 autoComplete="email"
+              />
+            </Form.Item>
+            <Form.Item
+              label={t("adminUsers.formPhone")}
+              name="phone"
+              rules={[
+                {
+                  validator(_, value: string) {
+                    if (!value || isValidPhone(value)) return Promise.resolve();
+                    return Promise.reject(
+                      new Error(t("adminUsers.formPhoneInvalid")),
+                    );
+                  },
+                },
+              ]}
+            >
+              <Input
+                prefix={<Phone {...FIELD_ICON_PROPS} />}
+                type="tel"
+                autoComplete="tel"
               />
             </Form.Item>
           </div>

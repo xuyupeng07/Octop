@@ -5,6 +5,7 @@ import {
   NAV_PERMISSIONS,
   pathPermissionKeys,
   PERM,
+  PERSONALIZATION_TAB_PERMISSIONS,
 } from "../utils/permissions";
 import { isWorkbenchPath, resolveSelectedKey, routeConfigs } from "./index";
 
@@ -101,9 +102,11 @@ describe("pathPermissionKeys", () => {
       ...PERM.agentPlugins,
     ]);
     expect(pathPermissionKeys("/personalization/memory")).toEqual([
-      ...PERM.memory,
+      ...PERSONALIZATION_TAB_PERMISSIONS.skills,
     ]);
-    expect(pathPermissionKeys("/memory")).toEqual([...PERM.memory]);
+    expect(pathPermissionKeys("/memory")).toEqual([
+      ...PERSONALIZATION_TAB_PERMISSIONS.skills,
+    ]);
     expect(NAV_PERMISSIONS.personalization).toEqual(PERM.personalization);
     expect(pathPermissionKeys("/knowledge-bases")).toEqual([
       ...PERM.knowledgeBasesPage,

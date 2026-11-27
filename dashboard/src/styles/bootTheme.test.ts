@@ -52,16 +52,26 @@ describe("index.html boot theme", () => {
     );
   });
 
-  it("paints the horizontal lockup for both themes, not the framed favicon", () => {
-    expect(INDEX_HTML).toContain('src="%BASE_URL%logo_horizontal_dark.png"');
-    expect(INDEX_HTML).toContain('src="%BASE_URL%logo_horizontal_white.png"');
+  it("loads only the active theme lockup, not the framed favicon", () => {
+    expect(INDEX_HTML).toContain(
+      'data-src-light="%BASE_URL%logo_horizontal_dark.png"',
+    );
+    expect(INDEX_HTML).toContain(
+      'data-src-dark="%BASE_URL%logo_horizontal_white.png"',
+    );
+    // One <img> node: the boot script assigns the theme-correct src so the
+    // other wordmark never starts a network request.
+    expect(INDEX_HTML.match(/class="octop-boot-logo"/g)).toHaveLength(1);
     expect(INDEX_HTML).not.toContain('src="%BASE_URL%favico.svg"');
     expect(INDEX_HTML).not.toContain("logo_vertical_white.svg");
   });
 
-  it("shows the shared arc beside the status line", () => {
+  it("shows the lockup above the shared loading arc", () => {
+    expect(INDEX_HTML).toContain('class="octop-boot-loading"');
     expect(INDEX_HTML).toContain('class="octop-boot-spinner"');
+    expect(INDEX_HTML).toContain('id="octop-boot-text"');
     expect(INDEX_HTML).toContain("@keyframes octop-boot-spin");
+    expect(INDEX_HTML).not.toContain('role="progressbar"');
   });
 
   it("keeps a stored light preference over OS dark", () => {

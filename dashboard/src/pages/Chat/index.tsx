@@ -24,7 +24,8 @@ import { navAllowed, userCan } from "../../utils/permissions";
 import { useChat } from "./hooks/useChat";
 import { useSessions, fetchAndSyncSessionArtifacts } from "./hooks/useSessions";
 import * as chatStore from "./hooks/chatStore";
-import { formatRunUsage, assistantTurnsFromEnd } from "./utils/chatMessages";
+import { assistantTurnsFromEnd } from "./utils/chatMessages";
+import type { TokenUsage } from "../../api/types";
 import { useChatSidebarState } from "./hooks/useChatSidebarState";
 import { useChatHistoryRail } from "./hooks/useChatHistoryRail";
 import { useChatDockPanel } from "./hooks/useChatDockPanel";
@@ -58,7 +59,6 @@ import {
 import { isFileToolName } from "./constants";
 import { browserApi } from "../../api/modules/browser";
 import { octopThreadsApi } from "../../api/modules/octopThreads";
-import type { TokenUsage } from "../../api/types";
 import type { ChatAttachment } from "./hooks/useChat";
 import MessageList from "./components/MessageList";
 import ChatInput, { type ChatInputHandle } from "./components/ChatInput";
@@ -95,11 +95,10 @@ import {
 import ChatSidebarPanel from "./components/ChatSidebarPanel";
 import ChatHistoryRailToggle from "./components/ChatHistoryRailToggle";
 import ChatTitleBar, { ChatSidePanelToggle } from "./components/ChatTitleBar";
-import { EXPAND_CHAT_RAIL_EVENT } from "./chatRailEvents";
+import { EXPAND_CHAT_RAIL_EVENT, NEW_CHAT_EVENT } from "./chatRailEvents";
 import SessionShareMark from "./components/SessionShareMark";
 import TeamChatBadge from "./components/TeamChatBadge";
 import RemoteExpertHint from "./components/RemoteExpertHint";
-import ChatComposerChrome from "./components/ChatComposerChrome";
 import AskQuestionCard from "./components/AskQuestionCard";
 import {
   findAutoResumableApproval,
@@ -107,11 +106,14 @@ import {
   hasPendingHitl,
 } from "./utils/pendingHitl";
 import { isAgentChatReady } from "../../utils/agentError";
+import { AGENT_MEMORY_UI_ENABLED } from "../../config/features";
 import { useMemoryMaintenance } from "./hooks/useMemoryMaintenance";
 import MemoryMaintenanceBanner from "./components/MemoryMaintenanceBanner";
 import { useHistoryMigration } from "./hooks/useHistoryMigration";
 import HistoryMigrationBanner from "./components/HistoryMigrationBanner";
 import { apiErrorMessage } from "../../utils/apiError";
+import { isDeliverablePath } from "../../utils/artifactLinks";
+import { deriveChatViewState } from "./utils/chatViewState";
 import PwaInstallPrompt from "../../components/PwaInstallPrompt";
 import { OPEN_NAV_RECORDS_EVENT } from "../../layouts/chatHistoryRail";
 import {
@@ -156,6 +158,7 @@ function ChatPageInner() {
     isSidebarResizing,
     sidebarElRef,
     handleSidebarResizeStart,
+    sidebarResizeHandleProps,
   } = useChatSidebarState(isMobile);
 
   // Pre-fill text from router state or module-level pending prefill
@@ -280,7 +283,8 @@ function ChatPageInner() {
     connectionLost: memoryMaintConnectionLost,
   } = useMemoryMaintenance(
     resolvedAgentId,
-    agentChatReady &&
+    AGENT_MEMORY_UI_ENABLED &&
+      agentChatReady &&
       !noAgents &&
       canReadAgentRuntimeStatus(activeAgent ?? {}, user),
   );
@@ -293,8 +297,12 @@ function ChatPageInner() {
     void refreshAgents({ silent: true });
   }, [refreshAgents]);
 
-  const { quickCards: expertQuickCards, welcomeSuffix } =
-    useExpertChatWelcome(activeAgent);
+  const {
+    quickCards: expertQuickCards,
+    welcomeSuffix,
+    greeting: expertGreeting,
+    loading: expertWelcomeLoading,
+  } = useExpertChatWelcome(activeAgent);
   const { skills: chatSkills } = useSkills(
     chatSkillCatalogAgentId(resolvedAgentId, agentChatReady, agentsLoading),
   );
@@ -439,6 +447,8 @@ function ChatPageInner() {
     panelSizes: dockPanelSizes,
     isResizing: dockIsResizing,
     handleResizeStart: dockHandleResizeStart,
+    rightHandleProps: dockRightResizeHandleProps,
+    bottomHandleProps: dockBottomResizeHandleProps,
     handleClose: handleDockClose,
     handleModeChange: handleDockModeChange,
     openFileList,
@@ -578,7 +588,9 @@ function ChatPageInner() {
       ...(item.agent_id ? { agentId: item.agent_id } : {}),
     }));
     return listDockFilePathsForTree(
-      [...fromThread, ...fromTabs],
+      [...fromThread, ...fromTabs].filter((item) =>
+        isDeliverablePath(item.path),
+      ),
       resolvedAgentId,
     );
   }, [openTabs, resolvedAgentId, composerSession?.artifacts]);
@@ -636,57 +648,41 @@ function ChatPageInner() {
     activeAgent,
   );
 
-  const sessionUsage = useMemo(() => {
+  // Token/cache counts are hidden from the transcript; the context-ring popover
+  // still summarises the whole conversation (billed input/output, cache hits).
+  const sessionUsage = useMemo<TokenUsage | null>(() => {
     const acc: TokenUsage = {};
-    for (const msg of messages) {
-      const u = msg.usage;
-      if (!u) continue;
-      if (typeof u.input_tokens === "number") {
-        acc.input_tokens = (acc.input_tokens || 0) + u.input_tokens;
+    let seen = false;
+    const add = (usage: TokenUsage | null | undefined) => {
+      if (!usage) return;
+      seen = true;
+      if (typeof usage.input_tokens === "number") {
+        acc.input_tokens = (acc.input_tokens ?? 0) + usage.input_tokens;
       }
-      if (typeof u.cache_read_tokens === "number") {
+      if (typeof usage.cache_read_tokens === "number") {
         acc.cache_read_tokens =
-          (acc.cache_read_tokens || 0) + u.cache_read_tokens;
+          (acc.cache_read_tokens ?? 0) + usage.cache_read_tokens;
       }
-      if (typeof u.output_tokens === "number") {
-        acc.output_tokens = (acc.output_tokens || 0) + u.output_tokens;
+      if (typeof usage.output_tokens === "number") {
+        acc.output_tokens = (acc.output_tokens ?? 0) + usage.output_tokens;
       }
-      if (typeof u.total_tokens === "number") {
-        acc.total_tokens = (acc.total_tokens || 0) + u.total_tokens;
+      if (typeof usage.decision_saved === "number") {
+        acc.decision_saved = (acc.decision_saved ?? 0) + usage.decision_saved;
       }
-      if (typeof u.decision_saved === "number") {
-        acc.decision_saved = (acc.decision_saved || 0) + u.decision_saved;
-      }
-    }
-    if (
-      !acc.input_tokens &&
-      !acc.output_tokens &&
-      !acc.total_tokens &&
-      !acc.decision_saved
-    ) {
-      return null;
-    }
-    return acc;
-  }, [messages]);
-  const decisionSaved =
-    (sessionUsage?.decision_saved ?? 0) +
-    (isStreaming ? runUsage?.decision_saved ?? 0 : 0);
-  const sessionUsageLabel = formatRunUsage(sessionUsage, {
-    input: t("chatUsage.input"),
-    output: t("chatUsage.output"),
-    total: t("chatUsage.total"),
-    cacheHit: t("chatUsage.cacheHit"),
-    decisionSaved: t("chatUsage.decisionSaved"),
-  });
+    };
+    for (const msg of messages) add(msg.usage);
+    // The live turn reports into the stream until its message lands.
+    if (isStreaming) add(runUsage);
+    return seen ? acc : null;
+  }, [messages, isStreaming, runUsage]);
 
-  const { resetNavForAgentSwitch, markInitialNavDone } = useChatNavigation({
+  const { threadLookupPending } = useChatNavigation({
     routeAgentId,
     threadId,
     resolvedAgentId,
     activeThreadId,
     sessions,
     sessionsLoading,
-    prefillInputRef,
     loadHistory,
     clearMessages,
     ensureThreadInList,
@@ -1008,14 +1004,20 @@ function ChatPageInner() {
     setHasBrowserTool,
     deleteSession,
     clearMessages,
-    resetNavForAgentSwitch,
-    markInitialNavDone,
   });
 
   const handleNewChat = useCallback(() => {
     clearQueued();
     startNewChat();
   }, [clearQueued, startNewChat]);
+
+  // The main-nav "新建任务" entry lives outside this page; it asks the mounted
+  // chat to start a blank task so model/browser-tool state resets with it.
+  useEffect(() => {
+    const handler = () => handleNewChat();
+    window.addEventListener(NEW_CHAT_EVENT, handler);
+    return () => window.removeEventListener(NEW_CHAT_EVENT, handler);
+  }, [handleNewChat]);
 
   useEffect(() => {
     return chatStore.onSlashAction((ev) => {
@@ -1365,7 +1367,27 @@ function ChatPageInner() {
       !historyError &&
       (historyLoading || !historyHydrated),
   );
-  const showWelcome = !hasMessages && !awaitingThreadHistory;
+  // The session list carries the server's own "has persisted messages" answer,
+  // so the chat view can settle before the history request does. Both the
+  // welcome and the title bar come from one derivation (see chatViewState.ts)
+  // so they can never disagree for a frame.
+  const activeSessionRow = useMemo(
+    () =>
+      activeThreadId
+        ? sessions.find((session) => session.id === activeThreadId) ?? null
+        : null,
+    [activeThreadId, sessions],
+  );
+  const { showWelcome, showThreadChrome } = deriveChatViewState({
+    hasMessages,
+    isStreaming,
+    threadId: activeThreadId,
+    awaitingHistory: awaitingThreadHistory,
+    historyError,
+    sessionHasMessages: activeSessionRow?.hasMessages ?? null,
+    sessionTurnActive: activeSessionRow?.turnActive,
+    sessionAwaitingUser: activeSessionRow?.awaitingUser,
+  });
 
   useEffect(() => {
     if (showWelcome || !agentChatReady || noAgents) {
@@ -1373,21 +1395,31 @@ function ChatPageInner() {
     }
   }, [showWelcome, agentChatReady, noAgents]);
 
+  // ``showThreadChrome`` is the single source of truth for the title row:
+  // without it there is no session to chrome, even when the URL has a thread.
   const activeSession = useMemo(() => {
-    if (!activeThreadId || showWelcome) return null;
+    if (!activeThreadId || !showThreadChrome) return null;
     return (
-      sessions.find((s) => s.id === activeThreadId) ?? {
+      activeSessionRow ?? {
         id: activeThreadId,
         name: "New Chat",
         threadId: activeThreadId,
         updatedAt: null,
         channelType: "dashboard",
         isActive: true,
-        hasActivity: true,
+        // Only reached when the list has not reported this thread yet and the
+        // store already proves a conversation (messages or a live turn).
+        hasMessages: hasMessages || isStreaming,
         pinned: false,
       }
     );
-  }, [activeThreadId, sessions, showWelcome]);
+  }, [
+    activeThreadId,
+    activeSessionRow,
+    showThreadChrome,
+    hasMessages,
+    isStreaming,
+  ]);
 
   const activeSessionTitle = useMemo(() => {
     if (!activeSession) return null;
@@ -1453,6 +1485,7 @@ function ChatPageInner() {
       forkDisabledHint={sessionForkDisabledHint}
       onSidebarOpenChange={setSidebarOpen}
       onSidebarResizeStart={handleSidebarResizeStart}
+      sidebarResizeHandleProps={sidebarResizeHandleProps}
       layoutRail={!isMinimalLayout}
       navEmbedded={isMinimalLayout}
     />
@@ -1487,7 +1520,11 @@ function ChatPageInner() {
           className={cx(
             styles.chatPage,
             dockIsResizing && styles.panelResizeActive,
-            dockOpen && dockMode === "bottom" && styles.chatPageWithBottomDock,
+            // Keep the column layout while a bottom dock folds out so the
+            // chat column does not snap back to a row mid-transition.
+            dockMode === "bottom" &&
+              openTabs.length > 0 &&
+              styles.chatPageWithBottomDock,
             dockOpen &&
               dockMode === "right" &&
               !isMobile &&
@@ -1594,7 +1631,6 @@ function ChatPageInner() {
                   onPin={pinSession}
                   onFork={handleForkSession}
                   onDelete={handleDeleteSession}
-                  onNewChat={handleNewChat}
                   forkDisabled={sessionForkDisabled}
                   forkDisabledHint={sessionForkDisabledHint}
                   isTeam={isTeamChat}
@@ -1611,7 +1647,7 @@ function ChatPageInner() {
                 </div>
               ))}
 
-            {memoryMaintVisible && memoryMaint && (
+            {AGENT_MEMORY_UI_ENABLED && memoryMaintVisible && memoryMaint && (
               <MemoryMaintenanceBanner
                 status={memoryMaint}
                 blocking={memoryMaintBlocking}
@@ -1628,7 +1664,7 @@ function ChatPageInner() {
               />
             )}
 
-            {historyError && (
+            {historyError && !threadLookupPending && (
               <Alert
                 type="error"
                 showIcon
@@ -1659,11 +1695,25 @@ function ChatPageInner() {
               ) : showWelcome ? (
                 <WelcomeScreen
                   agentName={activeAgent?.name ?? null}
+                  agentAvatar={
+                    activeAgent
+                      ? {
+                          iconUrl: activeAgent.icon_url,
+                          iconName: activeAgent.icon_name,
+                          color: activeAgent.color,
+                        }
+                      : null
+                  }
+                  greeting={expertGreeting}
                   welcomeSuffix={welcomeSuffix}
                   quickCards={expertQuickCards}
+                  quickCardsLoading={expertWelcomeLoading}
                   onPromptClick={handlePromptClick}
                   hideMascot={isStreaming || liveSpeakers.length > 0}
                   isTeam={isTeamChat}
+                  switchableAgents={chatAgentOptionsPickable}
+                  activeAgentId={activeAgent?.agent_id ?? null}
+                  onSwitchAgent={handleNewChatWithAgent}
                 />
               ) : (
                 <>
@@ -1892,7 +1942,6 @@ function ChatPageInner() {
                 </div>
               )}
 
-            <ChatComposerChrome sessionUsageLabel={sessionUsageLabel} />
             {pendingAsk ? (
               <div className={styles.askQuestionDock}>
                 <div className={styles.askQuestionDockInner}>
@@ -2034,7 +2083,7 @@ function ChatPageInner() {
               defaultModel={activeAgent?.default_model ?? null}
               contextUsedTokens={contextUsedTokens}
               contextMaxTokens={contextMaxTokens}
-              decisionSaved={decisionSaved}
+              sessionUsage={sessionUsage}
             />
           </div>
 
@@ -2059,6 +2108,8 @@ function ChatPageInner() {
             onModeChange={handleDockModeChange}
             onClose={handleDockClose}
             onResizeStart={dockHandleResizeStart}
+            rightResizeHandleProps={dockRightResizeHandleProps}
+            bottomResizeHandleProps={dockBottomResizeHandleProps}
             addTab={dockAddTab}
           />
 

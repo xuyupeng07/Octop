@@ -1,10 +1,13 @@
+import { useEffect, useState, type HTMLAttributes } from "react";
 import cx from "classnames";
+import { useTranslation } from "react-i18next";
 
 import type { PanelMode } from "../../../components/BrowserWorkspace";
 import type { DisplayEnvironment } from "../../../api/types/browser";
 import type { DockTab, DockTabId } from "../hooks/useChatDockPanel";
 import styles from "../index.module.less";
 import ChatDockPanel, { type ChatDockAddTabHandlers } from "./ChatDockPanel";
+import RailEdgeControl from "../../../components/RailEdgeControl";
 
 interface ChatDockPanelsProps {
   isMobile: boolean;
@@ -30,6 +33,10 @@ interface ChatDockPanelsProps {
     e: React.PointerEvent,
     direction: "horizontal" | "vertical",
   ) => void;
+  /** ARIA / keyboard bindings for the right (width) resize handle. */
+  rightResizeHandleProps?: HTMLAttributes<HTMLDivElement>;
+  /** ARIA / keyboard bindings for the bottom (height) resize handle. */
+  bottomResizeHandleProps?: HTMLAttributes<HTMLDivElement>;
   addTab?: ChatDockAddTabHandlers;
 }
 
@@ -41,7 +48,7 @@ interface ChatDockPanelsProps {
  * the chat page; popup geometry stays inside ChatDockPanelShell.
  *
  * Like Workbench keep-alive: once tabs exist, the panel stays mounted while
- * the dock is closed (display:none) so sessions are reused.
+ * the dock is closed (width/height 0, inert) so sessions are reused.
  */
 export default function ChatDockPanels({
   isMobile,
@@ -64,10 +71,27 @@ export default function ChatDockPanels({
   onModeChange,
   onClose,
   onResizeStart,
+  rightResizeHandleProps,
+  bottomResizeHandleProps,
   addTab,
 }: ChatDockPanelsProps) {
+  const { t } = useTranslation();
   const keepAlive = openTabs.length > 0;
   const visible = dockOpen && keepAlive;
+  /**
+   * Start folded for one frame when the dock first becomes visible so the
+   * panel grows out of its edge instead of popping in at full size.
+   */
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => {
+    if (!visible) {
+      setRevealed(false);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => setRevealed(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, [visible]);
+  const expanded = visible && revealed;
 
   if (!keepAlive) {
     return null;
@@ -83,11 +107,15 @@ export default function ChatDockPanels({
       onClose={onClose}
       style={
         effectiveMode === "bottom"
-          ? { height: panelSizes.bottomHeight }
+          ? {
+              height: expanded ? panelSizes.bottomHeight : 0,
+              minHeight: expanded ? undefined : 0,
+            }
           : effectiveMode === "right"
-          ? { width: panelSizes.rightWidth }
+          ? { width: expanded ? panelSizes.rightWidth : 0 }
           : undefined
       }
+      inactive={!expanded}
       agentId={agentId}
       filePaths={filePaths}
       agentNameById={agentNameById}
@@ -112,11 +140,13 @@ export default function ChatDockPanels({
     <>
       {showBottomResizer && (
         <div
+          {...bottomResizeHandleProps}
           className={cx(
             styles.panelResizer,
             styles.vertical,
             isResizing && styles.resizerActive,
           )}
+          aria-label={t("chat.resizeDockHeight", "调整底部面板高度")}
           onPointerDown={(e) => onResizeStart(e, "vertical")}
         >
           <div className={styles.resizerHandle} />
@@ -124,26 +154,22 @@ export default function ChatDockPanels({
       )}
 
       {showSideResizer && (
-        <div
-          className={cx(
-            styles.panelResizer,
-            styles.horizontal,
-            isResizing && styles.resizerActive,
-          )}
-          onPointerDown={(e) => onResizeStart(e, "horizontal")}
-        >
-          <div className={styles.resizerHandle} />
+        <div className={styles.dockSeam} data-dock-seam="">
+          <RailEdgeControl
+            expanded
+            side="start"
+            chevron="right"
+            onToggle={onClose}
+            label={t("chat.closeSidePanel", "收起侧栏")}
+            hint={t("chat.closeSidePanel", "收起侧栏")}
+            onResizeStart={(e) => onResizeStart(e, "horizontal")}
+            resizeLabel={t("chat.resizeDockWidth", "调整右侧面板宽度")}
+            resizeGripProps={rightResizeHandleProps}
+          />
         </div>
       )}
 
-      <div
-        // ``contents`` keeps flex/layout identical to a direct child when open;
-        // ``none`` hides without unmounting (Workbench-style keep-alive).
-        style={{ display: visible ? "contents" : "none" }}
-        aria-hidden={!visible}
-      >
-        {panel}
-      </div>
+      {panel}
     </>
   );
 }

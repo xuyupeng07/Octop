@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>品誉 AI 专家团 · 启动原型</title>
+    <style>
+      :root {
+        --ink: #11090b;
+        --ink-soft: #1b0d10;
+        --white: rgba(255, 255, 255, 0.94);
+        --muted: rgba(255, 224, 226, 0.56);
+        --quiet: rgba(255, 224, 226, 0.26);
+        --line: rgba(255, 175, 182, 0.12);
+        --line-soft: rgba(255, 255, 255, 0.055);
+        --red: #f04452;
+        --red-soft: rgba(240, 68, 82, 0.18);
+        --gold: #dfad83;
+        --sans: "DM Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --serif: "Cormorant Garamond", "Songti SC", "STSong", serif;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        min-height: 100%;
+        margin: 0;
+      }
+
+      body {
+        min-height: 100svh;
+        overflow: hidden;
+        color: var(--white);
+        background: var(--ink);
+        font-family: var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .stage {
+        position: relative;
+        display: grid;
+        min-height: 100svh;
+        place-items: center;
+        overflow: hidden;
+        isolation: isolate;
+        background:
+          radial-gradient(56% 52% at 50% 42%, rgba(130, 21, 35, 0.3), transparent 72%),
+          radial-gradient(34% 35% at 76% 20%, rgba(240, 68, 82, 0.12), transparent 72%),
+          linear-gradient(135deg, #10080a 0%, #1b0c10 52%, #0e080a 100%);
+      }
+
+      .stage::before {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        content: "";
+        opacity: 0.055;
+        background-image:
+          linear-gradient(rgba(240, 68, 82, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(240, 68, 82, 0.035) 1px, transparent 1px);
+        background-size: 64px 64px;
+        mask-image: radial-gradient(ellipse at center, black 12%, transparent 70%);
+      }
+
+      .stage::after {
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        pointer-events: none;
+        content: "";
+        opacity: 0.085;
+        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.42'/%3E%3C/svg%3E");
+        mix-blend-mode: screen;
+      }
+
+      .core {
+        position: relative;
+        display: flex;
+        width: min(620px, 84vw);
+        flex-direction: column;
+        align-items: center;
+        transform: translateY(-2vh);
+      }
+
+      .halo {
+        position: absolute;
+        top: -64px;
+        width: min(660px, 90vw);
+        height: 300px;
+        border-radius: 50%;
+        background:
+          radial-gradient(ellipse at center, rgba(240, 68, 82, 0.15), transparent 58%),
+          radial-gradient(ellipse at center, rgba(255, 220, 221, 0.05), transparent 72%);
+        filter: blur(16px);
+        opacity: 0.86;
+      }
+
+      .halo::before,
+      .halo::after {
+        display: none;
+      }
+
+      .lockup {
+        position: relative;
+        z-index: 1;
+        display: block;
+        width: min(500px, 76vw);
+        filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.4));
+        animation: reveal 900ms cubic-bezier(0.2, 0.72, 0.2, 1) both;
+      }
+
+      .divider {
+        display: none;
+      }
+
+      .divider::before,
+      .divider::after {
+        flex: 1;
+        height: 1px;
+        content: "";
+        background: linear-gradient(90deg, transparent, var(--line), transparent);
+      }
+
+      .status {
+        position: relative;
+        z-index: 1;
+        margin: 48px 0 0;
+        color: var(--white);
+        font-family: var(--serif);
+        font-size: clamp(26px, 3vw, 34px);
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-align: center;
+      }
+
+      .status-subtitle {
+        position: relative;
+        z-index: 1;
+        margin: 8px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        text-align: center;
+      }
+
+      .progress-block {
+        position: relative;
+        z-index: 1;
+        width: min(500px, 76vw);
+        margin-top: 34px;
+      }
+
+      .progress-meta {
+        display: flex;
+        align-items: baseline;
+        justify-content: flex-end;
+        color: var(--quiet);
+        font-size: 9px;
+        font-weight: 600;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+
+      .progress-value {
+        color: rgba(255, 255, 255, 0.74);
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.08em;
+      }
+
+      .progress-track {
+        position: relative;
+        height: 2px;
+        margin-top: 11px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.12);
+      }
+
+      .progress-bar {
+        width: 0%;
+        height: 100%;
+        background: linear-gradient(90deg, #9b1824, var(--red), #ff8b76);
+        box-shadow: 0 0 16px rgba(239, 51, 64, 0.45);
+        transition: width 180ms cubic-bezier(0.22, 0.61, 0.36, 1);
+      }
+
+      .stages {
+        display: grid;
+        width: 100%;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+        margin-top: 15px;
+        color: var(--quiet);
+        font-size: 8px;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        text-align: center;
+      }
+
+      .stages span {
+        position: relative;
+        padding-top: 10px;
+      }
+
+      .stages span::before {
+        position: absolute;
+        top: 0;
+        left: 50%;
+        width: 3px;
+        height: 3px;
+        border-radius: 50%;
+        content: "";
+        background: var(--quiet);
+        transform: translateX(-50%);
+      }
+
+      .stages .active {
+        color: rgba(255, 255, 255, 0.68);
+      }
+
+      .stages .active::before {
+        background: var(--red);
+        box-shadow: 0 0 8px rgba(239, 51, 64, 0.8);
+      }
+
+      @keyframes reveal {
+        from {
+          opacity: 0;
+          transform: translateY(16px) scale(0.98);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      @media (max-width: 640px) {
+        .core {
+          transform: translateY(-1vh);
+        }
+
+        .halo {
+          top: -42px;
+          height: 190px;
+        }
+
+        .status {
+          margin-top: 40px;
+        }
+
+        .status-subtitle {
+          font-size: 11px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="stage" aria-label="品誉 AI 专家团启动界面">
+      <section class="core" role="status" aria-live="polite">
+        <div class="halo" aria-hidden="true"></div>
+        <img
+          class="lockup"
+          src="../dashboard/public/brand/pinyu-ai-expert-team-logo-white.svg"
+          alt="品誉 AI 专家团"
+        />
+        <div class="divider" aria-hidden="true">Private intelligence workspace</div>
+        <h1 class="status" id="loading-status">正在构建智能工作区</h1>
+        <p class="status-subtitle" id="loading-detail">同步专家引擎与知识网络，为你准备好下一步</p>
+
+        <div class="progress-block" aria-label="启动进度">
+          <div class="progress-meta">
+            <span class="progress-value" id="progress-value">8%</span>
+          </div>
+          <div class="progress-track" aria-hidden="true"><div class="progress-bar"></div></div>
+          <div class="stages" aria-hidden="true">
+            <span class="active">ENGINE</span>
+            <span class="active">AGENTS</span>
+            <span>MEMORY</span>
+            <span>READY</span>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <script>
+      const messages = [
+        ["正在构建智能工作区", "同步专家引擎与知识网络，为你准备好下一步"],
+        ["正在连接专家引擎", "校验运行环境与安全凭证"],
+        ["正在整理知识网络", "让每一次对话都从上下文开始"],
+      ];
+      const status = document.querySelector("#loading-status");
+      const detail = document.querySelector("#loading-detail");
+      const value = document.querySelector("#progress-value");
+      const bar = document.querySelector(".progress-bar");
+      const stages = [...document.querySelectorAll(".stages span")];
+      let index = 0;
+      let progress = 8;
+
+      const updateProgress = () => {
+        value.textContent = `${progress}%`;
+        bar.style.width = `${progress}%`;
+        const thresholds = [0, 28, 54, 82];
+        stages.forEach((stage, stageIndex) => {
+          stage.classList.toggle("active", progress >= thresholds[stageIndex]);
+        });
+      };
+
+      updateProgress();
+
+      window.setInterval(() => {
+        index = (index + 1) % messages.length;
+        status.textContent = messages[index][0];
+        detail.textContent = messages[index][1];
+      }, 2800);
+
+      window.setInterval(() => {
+        if (progress >= 88) return;
+        progress += 1;
+        updateProgress();
+      }, 180);
+    </script>
+  </body>
+</html>

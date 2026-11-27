@@ -6,7 +6,7 @@ import { apiErrorMessage } from "../utils/apiError";
 import { useAgent, selectEnabledExperts } from "../context/AgentContext";
 import { octopThreadsApi } from "../api/modules/octopThreads";
 import { deleteConversation } from "../pages/Chat/utils/deleteConversation";
-import MinimalAgentSessionNav from "../pages/Chat/components/MinimalAgentSessionNav";
+import SessionList from "../pages/Chat/components/SessionList";
 import { emitSessionEvent } from "../pages/Chat/hooks/chatStore";
 import { formatThreadTitle } from "../pages/Chat/utils/threadTitle";
 
@@ -21,8 +21,8 @@ function parseChatPath(pathname: string): {
 
 /**
  * Minimal-layout records pane host for non-chat routes (e.g. /experts).
- * On /chat, Chat portals {@link MinimalAgentSessionNav} with live sessions into
- * the same rail mount instead.
+ * Renders the same {@link SessionList} as the classic history rail and the
+ * minimal chat page, so single- and two-column layouts never drift apart.
  */
 export default function MinimalRecordsHost() {
   const { t } = useTranslation();
@@ -65,7 +65,7 @@ export default function MinimalRecordsHost() {
   const handleNewChat = useCallback(
     (agentId: string) => {
       setActiveAgent(agentId);
-      navigate(`/chat/${agentId}`, { state: { newChat: true } });
+      navigate(`/chat/${agentId}`);
     },
     [navigate, setActiveAgent],
   );
@@ -124,18 +124,23 @@ export default function MinimalRecordsHost() {
   );
 
   return (
-    <MinimalAgentSessionNav
+    <SessionList
       agents={enabledAgents}
+      sessions={[]}
       activeId={pathThreadId}
       activeAgentId={resolvedAgentId}
-      activeSessions={[]}
+      hasMore={false}
+      loadingMore={false}
+      onLoadMore={() => undefined}
+      onFetchAllSessions={() => undefined}
       onSelect={handleSelect}
       onAgentSelect={handleAgentSelect}
       onNewChat={handleNewChat}
-      onDeleteActive={handleDeleteActive}
-      onRenameActive={handleRenameActive}
-      onPinActive={handlePinActive}
+      onDelete={handleDeleteActive}
+      onRename={handleRenameActive}
+      onPin={handlePinActive}
       onFork={(id, agentId) => void handleFork(id, agentId)}
+      embedded
     />
   );
 }

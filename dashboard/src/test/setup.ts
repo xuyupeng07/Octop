@@ -48,7 +48,11 @@ vi.mock("react-i18next", async (importOriginal) => {
         }
         return key;
       },
-      i18n: { language: "zh", changeLanguage: () => Promise.resolve() },
+      i18n: {
+        language: "zh",
+        changeLanguage: () => Promise.resolve(),
+        exists: () => false,
+      },
     }),
     Trans: ({ children }: { children?: React.ReactNode }) => children,
   };
@@ -56,9 +60,111 @@ vi.mock("react-i18next", async (importOriginal) => {
 
 afterEach(() => {
   cleanup();
+  // A working Storage polyfill must not leak UI state (sidebar width, view
+  // mode, hidden groups, query cache) from one test into the next.
+  try {
+    localStorage.clear();
+    sessionStorage.clear();
+  } catch {
+    /* ignore */
+  }
 });
 
+if (typeof globalThis.DOMMatrix === "undefined") {
+  // pdf.js touches DOMMatrix at import time; jsdom does not implement it.
+  globalThis.DOMMatrix = class DOMMatrix {
+    a = 1;
+    b = 0;
+    c = 0;
+    d = 1;
+    e = 0;
+    f = 0;
+  } as unknown as typeof DOMMatrix;
+}
+
 if (typeof window !== "undefined") {
+  // Some jsdom builds run without a storage origin, so window.localStorage is
+  // undefined. The dashboard persists theme/nav/query state there; tests need a
+  // real Storage implementation. Implement it on ``Storage.prototype`` so
+  // existing tests that spy on ``Storage.prototype.setItem`` still intercept.
+  const storageData = new WeakMap<object, Map<string, string>>();
+
+  const storageProto = Storage.prototype as Storage & {
+    __octopStoragePatched?: boolean;
+  };
+  if (!storageProto.__octopStoragePatched) {
+    Object.defineProperty(storageProto, "__octopStoragePatched", {
+      value: true,
+      configurable: true,
+    });
+    Object.defineProperty(storageProto, "length", {
+      configurable: true,
+      get(this: Storage) {
+        return storageData.get(this)?.size ?? 0;
+      },
+    });
+    Object.defineProperty(storageProto, "getItem", {
+      configurable: true,
+      writable: true,
+      value(this: Storage, key: string) {
+        return storageData.get(this)?.get(String(key)) ?? null;
+      },
+    });
+    Object.defineProperty(storageProto, "setItem", {
+      configurable: true,
+      writable: true,
+      value(this: Storage, key: string, value: string) {
+        const data = storageData.get(this);
+        if (!data) throw new Error("Illegal invocation");
+        data.set(String(key), String(value));
+      },
+    });
+    Object.defineProperty(storageProto, "removeItem", {
+      configurable: true,
+      writable: true,
+      value(this: Storage, key: string) {
+        storageData.get(this)?.delete(String(key));
+      },
+    });
+    Object.defineProperty(storageProto, "clear", {
+      configurable: true,
+      writable: true,
+      value(this: Storage) {
+        storageData.get(this)?.clear();
+      },
+    });
+    Object.defineProperty(storageProto, "key", {
+      configurable: true,
+      writable: true,
+      value(this: Storage, index: number) {
+        return [...(storageData.get(this)?.keys() ?? [])][index] ?? null;
+      },
+    });
+  }
+
+  const createStorage = (): Storage => {
+    const storage = Object.create(Storage.prototype) as Storage;
+    storageData.set(storage, new Map());
+    return storage;
+  };
+
+  const installStorage = (name: "localStorage" | "sessionStorage") => {
+    // Replace jsdom's internal Storage instance too: it is created from a
+    // different prototype, so tests that spy on ``Storage.prototype.setItem``
+    // would otherwise miss it.
+    const storage = createStorage();
+    Object.defineProperty(window, name, {
+      configurable: true,
+      value: storage,
+    });
+    Object.defineProperty(globalThis, name, {
+      configurable: true,
+      value: storage,
+    });
+  };
+  installStorage("localStorage");
+  installStorage("sessionStorage");
+
   // matchMedia
   if (!window.matchMedia) {
     Object.defineProperty(window, "matchMedia", {

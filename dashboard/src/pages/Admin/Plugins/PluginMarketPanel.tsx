@@ -1,19 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Empty, Input, Result, Tag } from "antd";
+import { Button, Empty, Result, Tag } from "antd";
 import { message } from "@/utils/antdMessage";
-import {
-  ArrowUpCircle,
-  Check,
-  Download,
-  RefreshCw,
-  Search,
-} from "lucide-react";
+import { ArrowUpCircle, Check, Download, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import cx from "classnames";
 import { pluginsApi, type MarketPlugin } from "../../../api/modules/plugins";
 import { OctopEmptyMascot } from "../../../components/EmptyState";
 import PillScroller from "../../../components/PillScroller";
-import { CardSkeleton } from "../../../components/Skeleton";
+import { ConfigCardsGridSkeleton } from "../../../components/PageSkeleton/skeletons/admin";
+import SearchField from "../../../components/SearchField";
 import { apiErrorMessage } from "../../../utils/apiError";
 import { isCatalogNetworkError } from "../../../utils/networkError";
 import styles from "./index.module.less";
@@ -161,13 +156,12 @@ export function PluginMarketPanel() {
             )}
           </div>
           <div className={cx(styles.toolbarRight, styles.marketToolbarRight)}>
-            <Input
+            <SearchField
               className={styles.marketSearch}
-              prefix={<Search size={14} />}
-              allowClear
+              clearable
               value={keyword}
               placeholder={t("plugins.marketSearchPlaceholder")}
-              onChange={(e) => setKeyword(e.target.value)}
+              onChange={setKeyword}
             />
             <Button
               aria-label={t("plugins.marketRefresh")}
@@ -192,17 +186,7 @@ export function PluginMarketPanel() {
       ) : null}
 
       {loading ? (
-        <div className={styles.loadingSkeleton}>
-          <CardSkeleton
-            count={6}
-            containerStyle={{
-              gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
-              rowGap: 16,
-              columnGap: 12,
-              padding: "4px 0 24px",
-            }}
-          />
-        </div>
+        <ConfigCardsGridSkeleton count={6} rows={2} />
       ) : catalogFailed ? (
         <div className={styles.marketStage}>
           <Result

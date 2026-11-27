@@ -1,3 +1,5 @@
+@import "../../styles/cardHover.mixin.less";
+
 /* ================================================================
    Experts page — redesigned as Agents Management Centre.
    Three-tab layout: 我的专家 (agent grid) + 内置专家 (template grid)
@@ -36,55 +38,22 @@
 }
 
 .agentCard2 {
-  /* An accent spotlight behind the avatar carries the color without a hard
-     stripe; the tinted hairline keeps the card readable as one object. */
-  background: radial-gradient(
-      190px 150px at 30px 34px,
-      color-mix(
-          in srgb,
-          var(--agent-accent, var(--fn-color-brand)) 12%,
-          transparent
-        )
-        0%,
-      transparent 70%
-    ),
-    var(--fn-bg-primary);
-  border: 1px solid
-    color-mix(
-      in srgb,
-      var(--agent-accent, var(--fn-color-brand)) 18%,
-      var(--fn-card-border-normal)
-    );
-  border-radius: var(--fn-radius-lg);
+  /* Neutral shared shell; the team/expert accent only paints the hover and the
+     avatar/badges, matching the storage type cards. */
+  --card-accent: var(--agent-accent, var(--fn-color-brand));
+  #octop-card-shell();
   display: flex;
   flex-direction: column;
   overflow: hidden;
   min-width: 320px;
   min-height: 196px;
-  box-shadow: var(--fn-shadow-xs);
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s,
-    transform 0.2s;
 
   @media (max-width: 640px) {
     min-width: 0;
   }
 
   &:hover {
-    border-color: color-mix(
-      in srgb,
-      var(--agent-accent, var(--fn-color-brand)) 34%,
-      var(--fn-card-border-normal)
-    );
-    box-shadow:
-      var(--fn-shadow-xs),
-      0 12px 26px -16px color-mix(in srgb, var(
-              --agent-accent,
-              var(--fn-color-brand)
-            )
-            55%, transparent);
-    transform: translateY(-1px);
+    #octop-card-hover();
   }
 }
 
@@ -96,9 +65,9 @@
 }
 
 .agentCard2Icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -261,6 +230,17 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+.agentCard2NameLink {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.agentCard2NameLink:hover {
+  color: var(--agent-accent, var(--fn-text-primary));
+  text-decoration: underline;
 }
 
 .agentCard2NameActionBtn {
@@ -588,8 +568,8 @@
 }
 
 .teamCardIcon {
-  width: 40px;
-  height: 40px;
+  width: 52px;
+  height: 52px;
   border-radius: 50%;
   line-height: 0;
   overflow: hidden;
@@ -1265,26 +1245,6 @@
   justify-content: center;
   width: 100%;
   min-height: 240px;
-}
-
-/* antd Card's dark token tints these placeholders blue. */
-:global(html[data-theme="dark"]) .loadingSkeleton {
-  :global(.octop-card) {
-    background: var(--fn-bg-primary) !important;
-    border-color: var(--fn-card-border-normal) !important;
-  }
-
-  :global(.octop-skeleton-title),
-  :global(.octop-skeleton-paragraph > li),
-  :global(.octop-skeleton-avatar) {
-    background-image: linear-gradient(
-      90deg,
-      var(--fn-bg-tertiary) 25%,
-      color-mix(in srgb, var(--fn-bg-tertiary) 78%, #fff) 37%,
-      var(--fn-bg-tertiary) 63%
-    ) !important;
-    background-size: 400% 100% !important;
-  }
 }
 
 .gridToolbar.marketSourceRow {
@@ -3002,7 +2962,7 @@
 .quickCardIcon {
   width: 32px;
   height: 32px;
-  border-radius: var(--fn-radius-sm);
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;

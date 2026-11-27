@@ -12,6 +12,7 @@ from octop.api.deps import get_server, require_permission
 from octop.i18n.domains.tools import tool_display_name
 from octop.infra.agents.managed import is_managed_agent
 from octop.infra.agents.plugins.plugin_tool_defaults import merge_plugins_tool_settings
+from octop.infra.agents.settings.memory_switch import AGENT_MEMORY_ENABLED
 from octop.infra.agents.settings.profile import parse_id_list_json
 from octop.infra.agents.settings.tool_catalog import (
     BUILTIN_TOOL_CATALOG,
@@ -213,6 +214,10 @@ async def get_tool_settings(
         catalog = tuple(entry for entry in BUILTIN_TOOL_CATALOG if entry.name in HOST_TOOLS_ALLOWED)
     else:
         catalog = BUILTIN_TOOL_CATALOG
+    if not AGENT_MEMORY_ENABLED:
+        # Structured memory is globally off; keep the memory tool category
+        # entirely out of the settings surface.
+        catalog = tuple(entry for entry in catalog if entry.category != "memory")
     knowledge_ids = parse_id_list_json(getattr(row, "knowledge_base_ids", None)) or []
     has_peers = _managed_has_peers(server, user, agent_id) if managed else False
     for entry in catalog:

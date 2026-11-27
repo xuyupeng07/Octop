@@ -15,6 +15,9 @@ export function useChatSubagents(
       setSubagents([]);
       return;
     }
+    // Clear synchronously: keeping the previous expert's subagents until the
+    // new fetch resolves shows the wrong @-picker contents after a switch.
+    setSubagents([]);
     let cancelled = false;
     void listAgentSubagents(agentId)
       .then((rows) => {

@@ -409,6 +409,7 @@
     "USERNAME_TAKEN": "用户名已被占用。",
     "EMAIL_TAKEN": "邮箱已被占用。",
     "EMAIL_INVALID": "邮箱格式不正确。",
+    "PHONE_INVALID": "手机号格式不正确。",
     "PASSWORD_SAME_AS_OLD": "新密码不能与当前密码相同。",
     "PASSWORD_NOT_SET": "该账号通过目录服务登录，没有可修改的本地密码。",
     "PASSWORD_TOO_WEAK": "密码过弱：至少 8 位，且同时包含字母和数字。",
@@ -663,6 +664,9 @@
     "cronjob_delete": "删除定时任务",
     "cronjob_run_now": "立即执行定时任务",
     "search_knowledge": "检索知识库",
+    "company_context_read": "读取企业上下文",
+    "company_context_write": "更新企业上下文",
+    "company_context_delete": "删除企业上下文",
     "agent_list": "列出专家",
     "ask_agent": "咨询专家",
     "call_agent": "调用专家",
@@ -1078,6 +1082,11 @@
           "system": "你为 AI 专家智能体资料撰写简短产品文案。\n硬性规则：\n- 只输出描述正文，使用本提示词的目标语言（中文）。\n- 控制在 1–2 句（约 40–120 字）。\n- 不要使用 markdown、标签、引号、问候或元评论。\n- 不要编造无关能力。",
           "user_polish": "专家名称：{name}\n请润色以下专家描述。尽量保持与草稿相同的语言；否则使用本指令的语言。\n\n---\n{text}\n---",
           "user_generate": "专家名称：{name}\n请仅根据名称，为该专家写一句简短描述。"
+        },
+        "greeting": {
+          "system": "你为 AI 专家聊天页撰写一句开场白（欢迎语）。\n硬性规则：\n- 只输出开场白正文，使用本提示词的目标语言（中文）。\n- 一句亲切短句（约 8–28 字），可以用「～」「！」收尾。\n- 不要使用 markdown、标签、引号或元评论。",
+          "user_polish": "专家名称：{name}\n请润色以下开场白。尽量保持与草稿相同的语言；否则使用本指令的语言。\n\n---\n{text}\n---",
+          "user_generate": "专家名称：{name}\n请仅根据名称，为该专家写一句亲切的开场白。"
         },
         "welcome_message": {
           "system": "你为 AI 专家聊天页撰写简短欢迎标题语。\n硬性规则：\n- 只输出标题语正文，使用本提示词的目标语言（中文）。\n- 控制在一句友好短句（约 12–40 字）。\n- 不要使用 markdown、标签、引号或元评论。",

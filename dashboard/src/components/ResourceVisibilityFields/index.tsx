@@ -9,6 +9,7 @@ import {
   type UserGroup,
 } from "../../api/modules/userGroups";
 import { ResourceAvatar, ROLE_AVATAR_PRESETS } from "../AvatarPicker";
+import SmoothCollapse from "../SmoothCollapse";
 import {
   isVisibilityControlVisible,
   needsGroupCatalog,
@@ -338,7 +339,7 @@ export function ResourceVisibilityCollapse({
           {!open && restricted ? ` · ${t("resourceVisibility.groups")}` : null}
         </Button>
       </div>
-      {open ? (
+      <SmoothCollapse open={open}>
         <div className={styles.collapseBody}>
           {hint ? <p className={styles.collapseHint}>{hint}</p> : null}
           <ResourceVisibilityFields
@@ -349,7 +350,7 @@ export function ResourceVisibilityCollapse({
             disabled={disabled}
           />
         </div>
-      ) : null}
+      </SmoothCollapse>
     </div>
   );
 }

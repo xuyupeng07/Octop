@@ -179,8 +179,10 @@ class InviteService:
         locale: str | None,
         register_user: Callable[[User], None],
         email: str | None = None,
+        phone: str | None = None,
     ) -> User:
         from octop.infra.users.email import parse_optional_email
+        from octop.infra.users.phone import parse_required_phone
 
         cleaned_code = (code or "").strip()
         cleaned_username = (username or "").strip()
@@ -194,6 +196,7 @@ class InviteService:
         if name == "":
             name = None
         normalized_email = parse_optional_email(email)
+        normalized_phone = parse_required_phone(phone)
         account_role, perm_list, policy_pairs, role_name = _role_defaults_for_invite(
             self._services.db,
             self._repo.get_by_code(cleaned_code),
@@ -206,6 +209,7 @@ class InviteService:
                 display_name=name,
                 locale=loc,
                 email=normalized_email,
+                phone=normalized_phone,
                 account_role=account_role,
                 permissions=perm_list,
                 policies=policy_pairs,
@@ -240,6 +244,7 @@ class InviteService:
             display_name=name,
             locale=loc,
             permissions=perm_list,
+            phone=normalized_phone,
         )
         register_user(user)
         self._services.audit_repo.write(

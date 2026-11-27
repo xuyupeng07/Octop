@@ -1,0 +1,224 @@
+.pageBody {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/** Tabs share the top row with the AI writer button. */
+.topBar {
+  flex-shrink: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.topTabs {
+  flex: 1;
+  min-width: 0;
+}
+
+.topTabs :global(.octop-tabs-nav) {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.topTabs :global(.octop-tabs-tab) {
+  padding-top: 9px;
+  padding-bottom: 10px;
+}
+
+.topTabs :global(.octop-tabs-extra-content) {
+  padding-left: 16px;
+}
+
+/* The strip drives the body below; it renders no pane of its own. */
+.topTabs :global(.octop-tabs-content-holder) {
+  display: none;
+}
+
+.layout {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 8px;
+  padding-bottom: 16px;
+}
+
+.documentHost {
+  min-width: 0;
+}
+
+.documentCard {
+  overflow: hidden;
+  border: 1px solid var(--fn-border-primary);
+  border-radius: 14px;
+  box-shadow: var(--fn-shadow-xs);
+}
+
+.documentCard :global(.octop-card-body) {
+  padding: 22px;
+  /* Copy the card surface so nested `background: inherit` masks match it. */
+  background: inherit;
+}
+
+.memorySwitch,
+.documentFooter {
+  display: flex;
+  align-items: center;
+}
+
+/**
+ * The card itself is the document surface: no second bordered box inside it.
+ * The mode switch sits in the document's top-right corner, level with the
+ * first heading (the markdown host's own 14px/16px content padding). Save
+ * renders to its left, so the switch never moves when a document enters edit
+ * mode.
+ */
+.documentBody {
+  position: relative;
+  /* Paint the card's own surface so the floating row can mask content. */
+  background: inherit;
+}
+
+.documentActions {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-left: 8px;
+  background: inherit;
+}
+
+.memorySwitch {
+  gap: 7px;
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+}
+
+.memoryAlert {
+  margin-bottom: 16px;
+}
+
+/**
+ * Editing needs a bounded box for Monaco; preview must NOT create a nested
+ * scroll container. A fixed-height preview box with `overflow: hidden` (plus
+ * `overscroll-behavior: contain`) swallowed the wheel over the whole document
+ * and blocked the page scroller, so the page felt unscrollable.
+ */
+.documentBodyEditing {
+  display: flex;
+  flex-direction: column;
+  height: min(64vh, 640px);
+  overflow: hidden;
+}
+
+/** Editing keeps the same row in flow so it never covers the code. */
+.documentBodyEditing .documentActions {
+  position: static;
+  align-self: stretch;
+  padding: 14px 16px 8px;
+  background: transparent;
+}
+
+.documentFooter {
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  color: var(--fn-text-tertiary);
+  font-size: 11px;
+}
+
+.footerHint {
+  color: var(--fn-text-quaternary);
+}
+
+/** Settings tab: one installation-wide switch plus its explanation. */
+.settingsBody {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settingsRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.settingsCopy {
+  min-width: 0;
+}
+
+.settingsTitle {
+  color: var(--fn-text-primary);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.settingsDescription {
+  margin-top: 6px;
+  color: var(--fn-text-secondary);
+  font-size: 13px;
+  line-height: 21px;
+}
+
+.settingsControl {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  padding-top: 1px;
+}
+
+.settingsState {
+  color: var(--fn-text-tertiary);
+  font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .layout {
+    flex-direction: column;
+  }
+
+  .content {
+    padding-right: 0;
+  }
+
+  .documentCard :global(.octop-card-body) {
+    padding: 16px;
+  }
+
+  .documentBodyEditing {
+    height: 480px;
+  }
+
+  .documentFooter {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .settingsRow {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+}

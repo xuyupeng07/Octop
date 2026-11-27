@@ -13,10 +13,14 @@ import {
   tryReloadOnStaleChunk,
 } from "./utils/reloadOnStaleChunk";
 import { bootNativeWindowChrome } from "./utils/nativeWindowChrome";
+import { installScrollIndicator } from "./utils/scrollIndicator";
 
 if (typeof window !== "undefined") {
   // Recover from post-deploy stale hashed chunks (white screen → soft reload).
   installChunkLoadRecovery();
+
+  // Scrollbars appear while a container scrolls and fade out when it stops.
+  installScrollIndicator();
 
   const originalError = console.error;
   const originalWarn = console.warn;

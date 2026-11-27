@@ -3,12 +3,15 @@ import {
   useRef,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   forwardRef,
   useImperativeHandle,
+  type CSSProperties,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { App } from "antd";
+import { Sparkles, X } from "lucide-react";
 import cx from "classnames";
 
 import { useIsMobile } from "../../../hooks/useIsMobile";
@@ -22,10 +25,10 @@ import SlashCommandMenu from "./SlashCommandMenu";
 import { textAssistApi } from "../../../api/modules/textAssist";
 import type { ChatAttachment } from "../hooks/useChat";
 import type { AcpSessionMode } from "../../../api/modules/acp";
-import type { ResolvedModel } from "../../../api/types";
+import type { ResolvedModel, TokenUsage } from "../../../api/types";
 import type { KnowledgeBase } from "../../../api/modules/knowledgeBases";
 import type { SkillSpec } from "../../Agent/Skills/useSkills";
-import type { ChatAgentOption } from "./ExpertAgentAvatar";
+import ExpertAgentAvatar, { type ChatAgentOption } from "./ExpertAgentAvatar";
 import type { AgentSubagentSummary } from "../../../api/modules/subagents";
 import MentionPickerMenu from "./MentionPickerMenu";
 import ChatInputPreviewBar from "./ChatInputPreviewBar";
@@ -33,12 +36,15 @@ import ChatInputActionsRow from "./ChatInputActionsRow";
 import ChatQueuedMessages from "./ChatQueuedMessages";
 import { useVoiceInput } from "../../../hooks/useVoiceInput";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import { useComposerChips } from "../hooks/useComposerChips";
 import { onSteerRestore } from "../hooks/chatStore";
 import { useSlashMentionInput } from "../hooks/useSlashMentionInput";
 import { stripThinkingTags } from "../utils/chatAttachments";
 import { isSlashCommandText } from "../utils/slashText";
 import {
   ensureExpertMentions,
+  expertMentionToken,
+  textHasExpertMention,
   toggleExpertMention,
 } from "../utils/expertMention";
 import {
@@ -73,6 +79,8 @@ export interface ChatInputHandle {
 
 interface ChatInputProps {
   onSend: (text: string, attachments?: ChatAttachment[]) => void;
+  /** Keep the upload action on the toolbar (embedded panels) instead of the plus menu. */
+  showUploadButton?: boolean;
   /** Queue a message while the current turn is still streaming. */
   onQueue?: (item: EnqueueChatItemInput) => "ok" | "empty" | "full";
   queuedItems?: QueuedChatItem[];
@@ -100,6 +108,8 @@ interface ChatInputProps {
   disabled?: boolean;
   /** Pre-fill the input with this text on mount (e.g. navigated from another page). */
   initialText?: string;
+  /** Override the composer placeholder (embedded panels use a scoped hint). */
+  placeholder?: string;
   /** Called when the composer is cleared after a successful send/queue. */
   onComposerCleared?: () => void;
   availableModels?: ResolvedModel[];
@@ -145,7 +155,8 @@ interface ChatInputProps {
   defaultModel?: string | null;
   contextUsedTokens?: number | null;
   contextMaxTokens?: number;
-  decisionSaved?: number;
+  /** Whole-conversation totals for the context-ring popover summary. */
+  sessionUsage?: TokenUsage | null;
   /** Managed experts hide model, connectors, knowledge, and expert pickers. */
   managed?: boolean;
 }
@@ -154,6 +165,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
   function ChatInput(
     {
       onSend,
+      showUploadButton = false,
       onQueue,
       queuedItems = [],
       onRemoveQueued,
@@ -173,6 +185,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       isTeam = false,
       disabled,
       initialText = "",
+      placeholder,
       onComposerCleared,
       availableModels,
       selectedModel,
@@ -207,7 +220,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       defaultModel,
       contextUsedTokens = null,
       contextMaxTokens = 128_000,
-      decisionSaved = 0,
+      sessionUsage = null,
       managed = false,
     },
     ref,
@@ -240,6 +253,14 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const [text, setText] = useState(
       () => initialText || readInputDraft(agentId, threadId),
     );
+    const {
+      skills: composerSkills,
+      experts: composerExperts,
+      setSkills: setComposerSkills,
+      setExperts: setComposerExperts,
+    } = useComposerChips(agentId, threadId);
+    const [menuHeight, setMenuHeight] = useState(0);
+    const menuRef = useRef<HTMLDivElement>(null);
     const [polishing, setPolishing] = useState(false);
     // Track whether the user has manually edited the text after a prefill.
     // Once they start editing, we must not overwrite their input with a new
@@ -483,6 +504,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       slashMenuOpen,
       slashMenuIndex,
       setSlashMenuIndex,
+      slashTokenStart,
+      slashTokenQuery,
       mentionMenuOpen,
       mentionMenuIndex,
       setMentionMenuIndex,
@@ -502,6 +525,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       handleSlashSelect,
       handleTextChange,
       handleKeyDown,
+      closeShortcutPicker,
     } = useSlashMentionInput({
       text,
       setText: setComposerText,
@@ -535,9 +559,40 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       [availableSkills, skillDisplayName],
     );
 
+    const addComposerSkill = useCallback(
+      (skill: SkillSpec) => {
+        setComposerSkills((prev) =>
+          prev.some((item) => item.slug === skill.slug)
+            ? prev
+            : [
+                ...prev,
+                {
+                  slug: skill.slug,
+                  label: skillDisplayName(skill),
+                  emoji: skill.emoji,
+                  iconUrl: skill.iconUrl,
+                },
+              ],
+        );
+      },
+      [skillDisplayName],
+    );
+
+    const removeComposerSkill = useCallback((slug: string) => {
+      setComposerSkills((prev) => prev.filter((item) => item.slug !== slug));
+    }, []);
+
     const insertSkillCommand = useCallback(
       (slug: string) => {
         userHasEditedRef.current = true;
+        const skill = availableSkills?.find(
+          (item) => item.slug.toLowerCase() === slug.toLowerCase(),
+        );
+        if (skill) {
+          addComposerSkill(skill);
+          requestAnimationFrame(() => textareaRef.current?.focus());
+          return;
+        }
         const ref =
           skillTokenRefs.find(
             (item) => item.slug.toLowerCase() === slug.toLowerCase(),
@@ -551,28 +606,80 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
           el.setSelectionRange(next.length, next.length);
         });
       },
-      [text, skillTokenRefs],
+      [text, skillTokenRefs, availableSkills, addComposerSkill],
+    );
+
+    const handleComposerSlashSelect = useCallback(
+      (command: string) => {
+        const item = slashMenuItems.find((entry) => entry.command === command);
+        if (item?.spec.category === "skills") {
+          const skill = availableSkills?.find(
+            (entry) =>
+              entry.slug.toLowerCase() === item.spec.name.toLowerCase(),
+          );
+          if (skill) {
+            addComposerSkill(skill);
+            if (slashTokenStart >= 0) {
+              const end = slashTokenStart + 1 + slashTokenQuery.length;
+              const next = `${text.slice(0, slashTokenStart)}${text.slice(
+                end,
+              )}`.replace(/[ \t]{2,}/g, " ");
+              setText(next);
+              requestAnimationFrame(() => {
+                const el = textareaRef.current;
+                if (!el) return;
+                el.focus();
+                const pos = Math.min(slashTokenStart, next.length);
+                el.setSelectionRange(pos, pos);
+              });
+            } else {
+              setText("");
+              requestAnimationFrame(() => textareaRef.current?.focus());
+            }
+            closeShortcutPicker();
+            return;
+          }
+        }
+        handleSlashSelect(command);
+      },
+      [
+        slashMenuItems,
+        availableSkills,
+        addComposerSkill,
+        handleSlashSelect,
+        closeShortcutPicker,
+        slashTokenStart,
+        slashTokenQuery,
+        text,
+      ],
     );
 
     const selectedSkillSlugs = useMemo(
-      () => parseSkillSlugsInText(text, skillTokenRefs),
-      [text, skillTokenRefs],
+      () =>
+        Array.from(
+          new Set([
+            ...composerSkills.map((skill) => skill.slug),
+            ...parseSkillSlugsInText(text, skillTokenRefs),
+          ]),
+        ),
+      [composerSkills, text, skillTokenRefs],
     );
 
-    const insertExpertMention = useCallback(
-      (agent: ChatAgentOption) => {
-        userHasEditedRef.current = true;
-        const next = toggleExpertMention(text, agent.name);
-        setText(next.text);
-        requestAnimationFrame(() => {
-          const el = textareaRef.current;
-          if (!el) return;
-          el.focus();
-          el.setSelectionRange(next.cursor, next.cursor);
-        });
-      },
-      [text],
-    );
+    const addComposerExpert = useCallback((agent: ChatAgentOption) => {
+      userHasEditedRef.current = true;
+      setComposerExperts((prev) =>
+        prev.some((item) => item.agent_id === agent.agent_id)
+          ? prev
+          : [...prev, agent],
+      );
+      requestAnimationFrame(() => textareaRef.current?.focus());
+    }, []);
+
+    const removeComposerExpert = useCallback((agentIdToRemove: string) => {
+      setComposerExperts((prev) =>
+        prev.filter((item) => item.agent_id !== agentIdToRemove),
+      );
+    }, []);
 
     const insertSubagentMention = useCallback(
       (subagent: AgentSubagentSummary) => {
@@ -592,6 +699,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const resetComposerAfterSubmit = useCallback(
       (prevHeight: number, submittedText: string) => {
         setText("");
+        setComposerSkills([]);
+        setComposerExperts([]);
         writeInputDraft(agentId, threadId, "");
         clearAttachments();
         userHasEditedRef.current = false;
@@ -625,7 +734,26 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const submitMessage = useCallback(() => {
       const trimmed = text.trim();
       if ((!trimmed && attachments.length === 0) || disabled) return;
-      const wireText = materializeSkillSlashes(trimmed, skillTokenRefs).trim();
+      const materialized = materializeSkillSlashes(
+        trimmed,
+        skillTokenRefs,
+      ).trim();
+      // Chip-only selections must still reach the harness: skills travel as
+      // `/slug` tokens and experts as `@Name` tokens so delegation keeps working
+      // even though the textarea only shows chips.
+      const chipPrefix = composerSkills
+        .map((skill) => `/${skill.slug}`)
+        .join(" ");
+      const expertPrefix = composerExperts
+        .map((expert) => expert.name.trim())
+        .filter((name) => name && !textHasExpertMention(materialized, name))
+        .map((name) => expertMentionToken(name))
+        .filter(Boolean)
+        .join(" ");
+      const wireText = [materialized, chipPrefix, expertPrefix]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
       const slashItem = matchSlashCommand(wireText);
       if (slashItem && slashItem.spec.client_action !== "none") {
         // Slash actions are never queued — run immediately or leave input alone.
@@ -677,6 +805,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       selectedConnectors,
       selectedKnowledgeBaseIds,
       selectedSkillSlugs,
+      composerSkills,
+      composerExperts,
       skillTokenRefs,
       selectedModel,
       reasoningMode,
@@ -767,6 +897,12 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     const adjustHeight = useCallback(() => {
       const ta = textareaRef.current;
       if (!ta) return;
+      const rect = ta.getBoundingClientRect();
+      // Embedded composers mount while their panel is still collapsed
+      // (CompanyContextAiPanel animates its width from 0). Measuring at width
+      // 0 wraps the text into an arbitrary number of lines and pins the box at
+      // max height; wait for a real width instead.
+      if (rect.width < 1) return;
       // Measure the content height on a detached clone instead of collapsing
       // the live textarea to height:"auto". That transient shrink reflows the
       // flex layout and makes the message list viewport (a sibling above the
@@ -777,7 +913,9 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       const target = (() => {
         const clone = ta.cloneNode(false) as HTMLTextAreaElement;
         clone.value = ta.value;
-        const rect = ta.getBoundingClientRect();
+        // cloneNode copies the placeholder, and Chrome counts the wrapped
+        // placeholder as scrollable content; the hint must never size the box.
+        clone.removeAttribute("placeholder");
         clone.style.cssText = [
           "position:fixed",
           "left:-9999px",
@@ -807,6 +945,24 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
     useEffect(() => {
       adjustHeight();
     }, [text, adjustHeight]);
+
+    // A width change re-wraps the text, so the box must be re-measured even
+    // when the text itself did not change. This also retries the measurement
+    // for a composer mounted inside a collapsed (zero-width) panel, and keeps
+    // the height correct while the user drags the panel edge.
+    useEffect(() => {
+      const ta = textareaRef.current;
+      if (!ta || typeof ResizeObserver === "undefined") return;
+      let lastWidth = 0;
+      const observer = new ResizeObserver(([entry]) => {
+        const width = entry.contentRect.width;
+        if (width < 1 || Math.abs(width - lastWidth) < 0.5) return;
+        lastWidth = width;
+        adjustHeight();
+      });
+      observer.observe(ta);
+      return () => observer.disconnect();
+    }, [adjustHeight]);
 
     const handlePolish = useCallback(async () => {
       const draft = text.trim();
@@ -866,6 +1022,43 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
       (text.trim() || attachments.length > 0) && !disabled,
     );
     const showDrop = dragOver || nativeDropActive;
+    const slashMenuVisible = slashMenuOpen && slashMenuFlat.length > 0;
+    const composerHasContent =
+      text.trim().length > 0 ||
+      composerSkills.length > 0 ||
+      composerExperts.length > 0;
+
+    // The palette floats above the composer; measure it so one outline can be
+    // drawn around the joined card (see .composerShellPalette).
+    useLayoutEffect(() => {
+      if (!slashMenuVisible) {
+        setMenuHeight(0);
+        return;
+      }
+      const el = menuRef.current;
+      if (!el) return;
+      const sync = () => setMenuHeight(el.offsetHeight);
+      sync();
+      if (typeof ResizeObserver === "undefined") return;
+      const observer = new ResizeObserver(sync);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }, [slashMenuVisible]);
+
+    // The palette floats above the composer; dismiss it on an outside press so
+    // it never lingers over the conversation after the user moves on.
+    useEffect(() => {
+      if (!slashMenuVisible) return;
+      const onPointerDown = (ev: PointerEvent) => {
+        const shell = shellRef.current;
+        if (shell?.contains(ev.target as Node)) return;
+        closeShortcutPicker();
+      };
+      document.addEventListener("pointerdown", onPointerDown, true);
+      return () => {
+        document.removeEventListener("pointerdown", onPointerDown, true);
+      };
+    }, [slashMenuVisible, closeShortcutPicker]);
 
     return (
       <div
@@ -879,218 +1072,309 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(
         onDragOver={handleDragOver}
         onDrop={handleDrop}
       >
-        <div className={styles.inputWrapper}>
-          {showDrop && (
-            <div className={styles.dropOverlay} data-testid="chat-drop-overlay">
-              {t("upload.dropHint", "Drop files or a folder to upload")}
-            </div>
+        <div
+          className={cx(
+            styles.composerShell,
+            slashMenuVisible && styles.composerShellPalette,
           )}
-          {onRemoveQueued && onReclaimQueued && (
-            <ChatQueuedMessages
-              items={queuedItems}
-              onRemove={onRemoveQueued}
-              onReclaim={handleReclaimQueued}
-              onSteer={onSteerQueued}
+          style={
+            { "--slash-palette-height": `${menuHeight}px` } as CSSProperties
+          }
+        >
+          <div
+            className={cx(
+              styles.inputWrapper,
+              composerHasContent && styles.inputWrapperFilled,
+              slashMenuVisible && styles.inputWrapperAttached,
+            )}
+          >
+            {showDrop && (
+              <div
+                className={styles.dropOverlay}
+                data-testid="chat-drop-overlay"
+              >
+                {t("upload.dropHint", "Drop files or a folder to upload")}
+              </div>
+            )}
+            {onRemoveQueued && onReclaimQueued && (
+              <ChatQueuedMessages
+                items={queuedItems}
+                onRemove={onRemoveQueued}
+                onReclaim={handleReclaimQueued}
+                onSteer={onSteerQueued}
+              />
+            )}
+            <ChatInputPreviewBar
+              attachments={attachments}
+              uploading={uploading}
+              selectedConnectors={selectedConnectors}
+              selectedModel={selectedModel}
+              availableModels={availableModels}
+              availableConnectors={availableConnectors}
+              availableKnowledgeBases={availableKnowledgeBases}
+              onRemoveAttachment={removeAttachment}
+              onConnectorsChange={onConnectorsChange}
+              selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
+              onKnowledgeBaseIdsChange={onKnowledgeBaseIdsChange}
+              onModelChange={onModelChange}
             />
-          )}
-          <ChatInputPreviewBar
-            attachments={attachments}
-            uploading={uploading}
-            selectedConnectors={selectedConnectors}
-            selectedModel={selectedModel}
-            availableModels={availableModels}
-            availableConnectors={availableConnectors}
-            availableKnowledgeBases={availableKnowledgeBases}
-            onRemoveAttachment={removeAttachment}
-            onConnectorsChange={onConnectorsChange}
-            selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
-            onKnowledgeBaseIdsChange={onKnowledgeBaseIdsChange}
-            onModelChange={onModelChange}
-          />
 
-          <div className={styles.inputRow} style={{ position: "relative" }}>
-            <textarea
-              ref={textareaRef}
-              className={styles.textarea}
-              value={text}
-              onChange={(e) => {
-                userHasEditedRef.current = true;
-                handleTextChange(e.target.value);
-              }}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
-              placeholder={
-                isStreaming || holdSend
-                  ? t(
-                      "chat.steer.placeholder",
-                      "Keep typing to queue a mid-turn steer…",
-                    )
-                  : t("chatWelcome.inputPlaceholder", "Message PinYu AI...")
-              }
-              rows={1}
-              disabled={disabled}
-              enterKeyHint={isMobile ? "enter" : undefined}
-            />
-            {/*
+            {(composerExperts.length > 0 || composerSkills.length > 0) && (
+              <div className={styles.composerSkillChips}>
+                {composerExperts.map((expert) => (
+                  <button
+                    key={expert.agent_id}
+                    type="button"
+                    className={styles.composerSkillChip}
+                    title={t("chat.composerExpertRemove", "移除专家")}
+                    aria-label={`${expert.name} ${t(
+                      "chat.composerExpertRemove",
+                      "移除专家",
+                    )}`}
+                    onClick={() => {
+                      removeComposerExpert(expert.agent_id);
+                      requestAnimationFrame(() => textareaRef.current?.focus());
+                    }}
+                  >
+                    <span className={styles.composerSkillChipIcon} aria-hidden>
+                      <ExpertAgentAvatar
+                        iconName={expert.icon_name}
+                        iconUrl={expert.icon_url}
+                        color={expert.color}
+                        size={14}
+                        iconSize={9}
+                      />
+                    </span>
+                    <span
+                      className={styles.composerSkillChipRemove}
+                      aria-hidden
+                    >
+                      <X size={12} />
+                    </span>
+                    <span className={styles.composerSkillChipLabel}>
+                      {expert.name}
+                    </span>
+                  </button>
+                ))}
+                {composerSkills.map((skill) => (
+                  <button
+                    key={skill.slug}
+                    type="button"
+                    className={styles.composerSkillChip}
+                    title={t("chat.composerSkillRemove", "移除技能")}
+                    aria-label={`${skill.label} ${t(
+                      "chat.composerSkillRemove",
+                      "移除技能",
+                    )}`}
+                    onClick={() => {
+                      removeComposerSkill(skill.slug);
+                      requestAnimationFrame(() => textareaRef.current?.focus());
+                    }}
+                  >
+                    <span className={styles.composerSkillChipIcon} aria-hidden>
+                      {skill.iconUrl ? (
+                        <img
+                          src={skill.iconUrl}
+                          alt=""
+                          className={styles.composerSkillChipImg}
+                        />
+                      ) : (
+                        skill.emoji || <Sparkles size={12} />
+                      )}
+                    </span>
+                    <span
+                      className={styles.composerSkillChipRemove}
+                      aria-hidden
+                    >
+                      <X size={12} />
+                    </span>
+                    <span className={styles.composerSkillChipLabel}>
+                      {skill.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className={styles.inputRow} style={{ position: "relative" }}>
+              <textarea
+                ref={textareaRef}
+                className={styles.textarea}
+                value={text}
+                onChange={(e) => {
+                  userHasEditedRef.current = true;
+                  handleTextChange(e.target.value);
+                }}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                placeholder={
+                  placeholder ??
+                  (isStreaming || holdSend
+                    ? t(
+                        "chat.steer.placeholder",
+                        "Keep typing to queue a mid-turn steer…",
+                      )
+                    : t("chatWelcome.inputPlaceholder", "Message PinYu AI..."))
+                }
+                rows={1}
+                disabled={disabled}
+                enterKeyHint={isMobile ? "enter" : undefined}
+              />
+              {/*
             Slash badge (plan §14.5): octop's HarnessProcessor handles slash
             commands server-side. The composer doesn't intercept them — it
             just surfaces a small inline pill so the user sees they're
             issuing a command, not a regular message.
           */}
-            {isSlashCommandText(text) && (
-              <span
-                data-testid="slash-badge"
-                style={{
-                  position: "absolute",
-                  top: 6,
-                  right: 8,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  padding: "2px 8px",
-                  background: "var(--fn-color-brand-bg)",
-                  color: "var(--fn-color-brand)",
-                  border: "1px solid var(--fn-color-brand)",
-                  borderRadius: 999,
-                  fontSize: 11,
-                  fontWeight: 600,
-                  lineHeight: "16px",
-                  pointerEvents: "none",
-                  userSelect: "none",
-                  letterSpacing: 0.2,
-                }}
-              >
-                /<span style={{ fontWeight: 500 }}>slash</span>
-              </span>
-            )}
-          </div>
+              {isSlashCommandText(text) && (
+                <span
+                  data-testid="slash-badge"
+                  style={{
+                    position: "absolute",
+                    top: 6,
+                    right: 8,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                    padding: "2px 8px",
+                    background: "var(--fn-color-brand-bg)",
+                    color: "var(--fn-color-brand)",
+                    border: "1px solid var(--fn-color-brand)",
+                    borderRadius: 999,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    lineHeight: "16px",
+                    pointerEvents: "none",
+                    userSelect: "none",
+                    letterSpacing: 0.2,
+                  }}
+                >
+                  /<span style={{ fontWeight: 500 }}>slash</span>
+                </span>
+              )}
+            </div>
 
-          {mentionMenuOpen && (
-            <MentionPickerMenu
-              items={mentionItems}
-              query={mentionQuery}
-              agents={mentionAgents}
-              subagents={availableSubagents}
-              filesLoading={filesLoading}
-              filesError={filesError}
-              filesTruncated={filesTruncated}
-              activeIndex={mentionMenuIndex}
-              onSelect={handleMentionSelect}
-              onHover={setMentionMenuIndex}
-            />
-          )}
-
-          {/* Slash command inline menu */}
-          {slashMenuOpen && slashMenuFlat.length > 0 && (
-            <div className={styles.slashMenu}>
-              <SlashCommandMenu
-                groups={slashMenuGroups}
-                flatItems={slashMenuFlat}
-                activeIndex={slashMenuIndex}
-                disabled={isStreaming || disabled}
-                variant="inline"
-                itemsGridClassName={styles.slashMenuGrid}
-                itemClassName={styles.slashMenuItem}
-                activeClassName={styles.slashMenuItemActive}
-                categoryClassName={styles.slashMenuCategory}
-                labelClassName={styles.slashMenuLabel}
-                cmdClassName={styles.slashMenuCmd}
-                onSelect={handleSlashSelect}
-                onHover={setSlashMenuIndex}
-                footer={
-                  <div className={styles.slashMenuHint}>
-                    {t(
-                      "slash.menuHint",
-                      "↑↓ navigate · Enter confirm · Esc close",
-                    )}
-                  </div>
-                }
+            {mentionMenuOpen && (
+              <MentionPickerMenu
+                items={mentionItems}
+                query={mentionQuery}
+                agents={mentionAgents}
+                subagents={availableSubagents}
+                filesLoading={filesLoading}
+                filesError={filesError}
+                filesTruncated={filesTruncated}
+                activeIndex={mentionMenuIndex}
+                onSelect={handleMentionSelect}
+                onHover={setMentionMenuIndex}
               />
+            )}
+
+            <ChatInputActionsRow
+              isMobile={isMobile}
+              isStreaming={isStreaming || holdSend}
+              isTeam={isTeam}
+              disabled={disabled}
+              canSend={canSend}
+              text={text}
+              polishing={polishing}
+              uploading={uploading}
+              recording={recording}
+              transcribing={transcribing}
+              voiceHoldToTalk={realtimeVoice}
+              onVoiceStart={() => void startVoice()}
+              onVoiceStop={() => void stopVoice()}
+              browserRecording={browserRecording}
+              browserReplayBusy={browserReplayBusy}
+              browserLastRecordingId={browserLastRecordingId}
+              onStartBrowserRecording={onStartBrowserRecording}
+              onStopBrowserRecording={onStopBrowserRecording}
+              onReplayBrowserRecording={onReplayBrowserRecording}
+              agentId={agentId}
+              threadId={threadId}
+              contextUsedTokens={contextUsedTokens}
+              contextMaxTokens={contextMaxTokens}
+              sessionUsage={sessionUsage}
+              availableModels={availableModels}
+              selectedModel={selectedModel}
+              onModelChange={onModelChange}
+              reasoningMode={reasoningMode}
+              reasoningEffort={reasoningEffort}
+              onReasoningChange={onReasoningChange}
+              conversationMode={conversationMode}
+              onConversationModeChange={onConversationModeChange}
+              sessionModes={sessionModes}
+              sessionMode={sessionMode}
+              onSessionModeChange={onSessionModeChange}
+              hitlPolicy={hitlPolicy}
+              onHitlPolicyChange={onHitlPolicyChange}
+              lockThreadSettings={lockThreadSettings}
+              defaultModel={defaultModel}
+              availableConnectors={availableConnectors}
+              selectedConnectors={selectedConnectors}
+              onConnectorsChange={onConnectorsChange}
+              availableKnowledgeBases={availableKnowledgeBases}
+              selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
+              onKnowledgeBaseIdsChange={onKnowledgeBaseIdsChange}
+              availableSkills={availableSkills}
+              onInsertSkillCommand={insertSkillCommand}
+              composerSkillSlugs={selectedSkillSlugs}
+              availableExperts={availableExperts.filter(
+                (a) => a.agent_id !== agentId,
+              )}
+              onSelectExpert={addComposerExpert}
+              composerExperts={composerExperts}
+              availableSubagents={availableSubagents}
+              onInsertSubagentMention={insertSubagentMention}
+              slashPickerGroups={slashPickerGroups}
+              slashMenuItems={slashMenuItems}
+              onSlashShortcutSelect={handleComposerSlashSelect}
+              managed={managed}
+              onFileSelect={handleFileSelect}
+              onFolderSelect={handleFolderSelect}
+              showUploadButton={showUploadButton}
+              onNewChat={onNewChat}
+              onPolish={() => void handlePolish()}
+              onToggleVoice={() => toggleVoice()}
+              onCancel={onCancel}
+              onSubmit={submitMessage}
+            />
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              style={{ display: "none" }}
+              onChange={handleFileChange}
+            />
+            <input
+              ref={folderInputRef}
+              type="file"
+              multiple
+              style={{ display: "none" }}
+              onChange={handleFileChange}
+            />
+          </div>
+          {/* Slash palette: floats above the composer and joins its top edge. */}
+          {slashMenuVisible && (
+            <div ref={menuRef} className={styles.slashMenu}>
+              <div className={styles.slashMenuBody}>
+                <SlashCommandMenu
+                  groups={slashMenuGroups}
+                  flatItems={slashMenuFlat}
+                  activeIndex={slashMenuIndex}
+                  disabled={isStreaming || disabled}
+                  variant="inline"
+                  onSelect={handleComposerSlashSelect}
+                  onHover={setSlashMenuIndex}
+                />
+              </div>
+              <div className={styles.slashMenuHint}>
+                {t("slash.menuHint", "↑↓ navigate · Enter confirm · Esc close")}
+              </div>
             </div>
           )}
-
-          <ChatInputActionsRow
-            isMobile={isMobile}
-            isStreaming={isStreaming || holdSend}
-            isTeam={isTeam}
-            disabled={disabled}
-            canSend={canSend}
-            text={text}
-            polishing={polishing}
-            uploading={uploading}
-            recording={recording}
-            transcribing={transcribing}
-            voiceHoldToTalk={realtimeVoice}
-            onVoiceStart={() => void startVoice()}
-            onVoiceStop={() => void stopVoice()}
-            browserRecording={browserRecording}
-            browserReplayBusy={browserReplayBusy}
-            browserLastRecordingId={browserLastRecordingId}
-            onStartBrowserRecording={onStartBrowserRecording}
-            onStopBrowserRecording={onStopBrowserRecording}
-            onReplayBrowserRecording={onReplayBrowserRecording}
-            agentId={agentId}
-            threadId={threadId}
-            contextUsedTokens={contextUsedTokens}
-            contextMaxTokens={contextMaxTokens}
-            decisionSaved={decisionSaved}
-            availableModels={availableModels}
-            selectedModel={selectedModel}
-            onModelChange={onModelChange}
-            reasoningMode={reasoningMode}
-            reasoningEffort={reasoningEffort}
-            onReasoningChange={onReasoningChange}
-            conversationMode={conversationMode}
-            onConversationModeChange={onConversationModeChange}
-            sessionModes={sessionModes}
-            sessionMode={sessionMode}
-            onSessionModeChange={onSessionModeChange}
-            hitlPolicy={hitlPolicy}
-            onHitlPolicyChange={onHitlPolicyChange}
-            lockThreadSettings={lockThreadSettings}
-            defaultModel={defaultModel}
-            availableConnectors={availableConnectors}
-            selectedConnectors={selectedConnectors}
-            onConnectorsChange={onConnectorsChange}
-            availableKnowledgeBases={availableKnowledgeBases}
-            selectedKnowledgeBaseIds={selectedKnowledgeBaseIds}
-            onKnowledgeBaseIdsChange={onKnowledgeBaseIdsChange}
-            availableSkills={availableSkills}
-            onInsertSkillCommand={insertSkillCommand}
-            availableExperts={availableExperts.filter(
-              (a) => a.agent_id !== agentId,
-            )}
-            onInsertExpertMention={insertExpertMention}
-            availableSubagents={availableSubagents}
-            onInsertSubagentMention={insertSubagentMention}
-            slashPickerGroups={slashPickerGroups}
-            slashMenuItems={slashMenuItems}
-            onSlashShortcutSelect={handleSlashSelect}
-            managed={managed}
-            onFileSelect={handleFileSelect}
-            onFolderSelect={handleFolderSelect}
-            onNewChat={onNewChat}
-            onPolish={() => void handlePolish()}
-            onToggleVoice={() => toggleVoice()}
-            onCancel={onCancel}
-            onSubmit={submitMessage}
-          />
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            style={{ display: "none" }}
-            onChange={handleFileChange}
-          />
-          <input
-            ref={folderInputRef}
-            type="file"
-            multiple
-            style={{ display: "none" }}
-            onChange={handleFileChange}
-          />
         </div>
+        {/* AI-content notice only: token/cache counts are not shown in chat. */}
         {!isMobile && (
           <p className={styles.aiDisclaimer}>{t("chatWelcome.aiDisclaimer")}</p>
         )}

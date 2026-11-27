@@ -4,31 +4,37 @@ import type { OctopAgent } from "../../../context/AgentContext";
 import { isAgentChatReady } from "../../../utils/agentError";
 import { sortSessions, toSession, type Session } from "./useSessions";
 
+/** Default threads per expert for the grouped rail (enough to fill a group). */
+export const CATALOG_THREAD_LIMIT = 30;
 /** How many threads to scan per expert while the nav search box is active. */
-const SEARCH_THREAD_LIMIT = 100;
+export const SEARCH_THREAD_LIMIT = 100;
+
+interface ExpertSessionCatalogOptions {
+  /** Keep false until the caller needs titles (search, grouped sections). */
+  enabled?: boolean;
+  /** Threads fetched per expert; omit for {@link CATALOG_THREAD_LIMIT}. */
+  limit?: number;
+}
 
 /**
  * Session titles for experts other than the one already loaded in the chat
- * page. Fetches only while search is active.
+ * page. Used by the grouped rail and by nav search.
  */
 export function useExpertSessionCatalog(
   agents: readonly OctopAgent[],
-  enabled: boolean,
-  skipAgentId?: string | null,
+  options: ExpertSessionCatalogOptions = {},
 ) {
+  const { enabled = true, limit = CATALOG_THREAD_LIMIT } = options;
   const [byAgent, setByAgent] = useState<Record<string, Session[]>>({});
   const [loading, setLoading] = useState(false);
   const agentKey = useMemo(
     () =>
       agents
-        .filter(
-          (agent) =>
-            agent.agent_id !== skipAgentId && isAgentChatReady(agent.state),
-        )
+        .filter((agent) => isAgentChatReady(agent.state))
         .map((agent) => agent.agent_id)
         .sort()
         .join(","),
-    [agents, skipAgentId],
+    [agents],
   );
 
   useEffect(() => {
@@ -42,7 +48,7 @@ export function useExpertSessionCatalog(
     void Promise.all(
       ids.map(async (id) => {
         try {
-          const rows = await octopThreadsApi.list(id, SEARCH_THREAD_LIMIT);
+          const rows = await octopThreadsApi.list(id, limit);
           return [id, sortSessions(rows.map(toSession))] as const;
         } catch {
           return [id, [] as Session[]] as const;
@@ -56,7 +62,7 @@ export function useExpertSessionCatalog(
     return () => {
       cancelled = true;
     };
-  }, [enabled, agentKey]);
+  }, [enabled, agentKey, limit]);
 
   const patch = useCallback(
     (agentId: string, updater: (prev: Session[]) => Session[]) => {

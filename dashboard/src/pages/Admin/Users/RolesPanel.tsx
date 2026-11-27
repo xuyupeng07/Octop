@@ -132,7 +132,10 @@ export default function RolesPanel() {
   const [form] = Form.useForm<RoleFormValues>();
   const [pendingAvatar, setPendingAvatar] = useState<File | null>(null);
   const [pendingIcon, setPendingIcon] = useState<string | null>(null);
-  const { viewMode, setViewMode, showCardView } = useCardTableView("table");
+  const { viewMode, setViewMode, showCardView } = useCardTableView(
+    "table",
+    "octop:admin-roles:view",
+  );
 
   const baselinePermissions = useMemo(
     () =>

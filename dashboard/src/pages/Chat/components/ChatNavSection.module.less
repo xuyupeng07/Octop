@@ -1,0 +1,123 @@
+/* Collapsible section header + animated body for the chat rail. */
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 1px 0;
+  padding: 1px 4px 1px 1px;
+  border-radius: 8px;
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: color-mix(in srgb, var(--fn-text-primary) 6%, transparent);
+  }
+}
+
+.headerMain {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--fn-text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.15s ease;
+
+  &:hover {
+    color: var(--fn-text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-text-brand, #c31d20);
+    outline-offset: 1px;
+  }
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--fn-text-tertiary);
+  transition: transform 0.18s ease;
+}
+
+.chevronOpen {
+  transform: rotate(90deg);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Actions stay out of the way until the row is hovered or keyboard-focused;
+   touch devices have no hover, so they stay visible there. */
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.headerRow:hover .headerActions,
+.headerRow:focus-within .headerActions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .headerActions {
+    opacity: 1;
+  }
+}
+
+.actionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fn-text-tertiary);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+
+  &:hover {
+    background: color-mix(in srgb, var(--fn-text-primary) 8%, transparent);
+    color: var(--fn-text-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--fn-text-brand, #c31d20);
+    outline-offset: 1px;
+  }
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chevron {
+    transition: none;
+  }
+}

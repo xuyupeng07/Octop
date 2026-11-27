@@ -409,6 +409,7 @@
     "USERNAME_TAKEN": "Username is already taken.",
     "EMAIL_TAKEN": "Email is already taken.",
     "EMAIL_INVALID": "Invalid email address.",
+    "PHONE_INVALID": "Invalid mobile phone number.",
     "PASSWORD_SAME_AS_OLD": "New password must be different from the current password.",
     "PASSWORD_NOT_SET": "This account signs in through a directory and has no local password to change.",
     "PASSWORD_TOO_WEAK": "Password is too weak: at least 8 characters with letters and digits.",
@@ -663,6 +664,9 @@
     "cronjob_delete": "Delete cron job",
     "cronjob_run_now": "Run cron job now",
     "search_knowledge": "Search knowledge base",
+    "company_context_read": "Read company context",
+    "company_context_write": "Update company context",
+    "company_context_delete": "Delete company context",
     "agent_list": "List experts",
     "ask_agent": "Ask expert",
     "call_agent": "Call expert",
@@ -1078,6 +1082,11 @@
           "system": "You write short product copy for an AI expert agent profile.\nHard rules:\n- Output ONLY the description text in the target language of this prompt.\n- Keep it to 1–2 concise sentences (about 40–120 characters for Chinese, or 12–40 words for English).\n- No markdown, labels, quotes, greetings, or meta commentary.\n- Do not invent unrelated capabilities.",
           "user_polish": "Expert name: {name}\nPolish the following expert description. Keep the same language as the draft when possible; otherwise use the language of this instruction.\n\n---\n{text}\n---",
           "user_generate": "Expert name: {name}\nWrite one short description for this expert based only on the name."
+        },
+        "greeting": {
+          "system": "You write one short opening line (greeting) for an AI expert chat page.\nHard rules:\n- Output ONLY the greeting text in the target language of this prompt.\n- One friendly sentence (about 8–28 Chinese characters, or 5–14 English words).\n- No markdown, labels, quotes, or meta commentary.",
+          "user_polish": "Expert name: {name}\nPolish the following opening line. Keep the same language as the draft when possible; otherwise use the language of this instruction.\n\n---\n{text}\n---",
+          "user_generate": "Expert name: {name}\nWrite one friendly opening line for this expert based only on the name."
         },
         "welcome_message": {
           "system": "You write a short welcome title line shown on an AI expert chat page.\nHard rules:\n- Output ONLY the welcome title text in the target language of this prompt.\n- Keep it to one short friendly sentence (about 12–40 Chinese characters, or 6–18 English words).\n- No markdown, labels, quotes, or meta commentary.",

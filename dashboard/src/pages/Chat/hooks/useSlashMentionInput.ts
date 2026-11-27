@@ -13,7 +13,7 @@ import {
   type MentionPick,
 } from "../components/MentionPickerMenu";
 import { getMentionAtCursor } from "../utils/mentionAtCursor";
-import { isSlashNamePrefix } from "../utils/slashText";
+import { getSlashTokenAtCursor } from "../utils/slashText";
 import {
   slashCommandNeedsInput,
   slashCommandPrefillText,
@@ -34,6 +34,10 @@ export type SlashMenuItem = {
   label: string;
   icon: ReturnType<typeof resolveSlashIcon>;
   tone: string;
+  /** Localized one-line help shown next to the label. */
+  description?: string;
+  /** Short mono badge (command usage) pinned to the row end. */
+  keyword?: string;
   spec: SlashCommandSpec;
 };
 
@@ -104,6 +108,9 @@ export function useSlashMentionInput({
   );
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [slashMenuIndex, setSlashMenuIndex] = useState(0);
+  /** Slash token that opened the menu: its index and typed query. */
+  const [slashTokenStart, setSlashTokenStart] = useState(-1);
+  const [slashTokenQuery, setSlashTokenQuery] = useState("");
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false);
   const [mentionMenuIndex, setMentionMenuIndex] = useState(0);
   const [mentionQuery, setMentionQuery] = useState("");
@@ -161,13 +168,23 @@ export function useSlashMentionInput({
   }, [slashCommands]);
 
   const slashMenuItems = useMemo<SlashMenuItem[]>(() => {
-    const commands = slashCommands.map((spec) => ({
-      command: spec.usage || `/${spec.name}`,
-      label: labelFor(spec),
-      icon: resolveSlashIcon(spec.icon),
-      tone: spec.tone,
-      spec,
-    }));
+    const descriptionOf = (spec: SlashCommandSpec) =>
+      (locale.startsWith("zh")
+        ? spec.description_zh || spec.description_en
+        : spec.description_en || spec.description_zh
+      )?.trim() || undefined;
+    const commands = slashCommands.map((spec) => {
+      const usage = spec.usage || `/${spec.name}`;
+      return {
+        command: usage,
+        label: labelFor(spec),
+        icon: resolveSlashIcon(spec.icon),
+        tone: spec.tone,
+        description: descriptionOf(spec),
+        keyword: usage,
+        spec,
+      };
+    });
     const skills = (availableSkills ?? [])
       .filter((skill) => skill.enabled && !reservedSlashNames.has(skill.slug))
       .map((skill) => {
@@ -183,6 +200,9 @@ export function useSlashMentionInput({
           label,
           icon: resolveSlashIcon("Sparkles"),
           tone: "violet",
+          description: skill.description?.trim() || undefined,
+          // Same right-hand command badge as built-in commands: the wire token.
+          keyword: `/${skill.slug}`,
           spec: {
             name: skill.slug,
             command: token,
@@ -204,6 +224,7 @@ export function useSlashMentionInput({
   }, [
     slashCommands,
     labelFor,
+    locale,
     availableSkills,
     reservedSlashNames,
     skillDisplayName,
@@ -211,7 +232,7 @@ export function useSlashMentionInput({
 
   const filteredSlashCommands = useMemo(() => {
     if (!slashMenuOpen) return slashMenuItems;
-    const query = text.slice(1).toLowerCase();
+    const query = slashTokenQuery;
     if (!query) return slashMenuItems;
     return slashMenuItems.filter(
       (c) =>
@@ -219,12 +240,9 @@ export function useSlashMentionInput({
         c.label.toLowerCase().includes(query) ||
         c.spec.name.includes(query),
     );
-  }, [text, slashMenuOpen, slashMenuItems]);
+  }, [slashMenuOpen, slashTokenQuery, slashMenuItems]);
 
-  const slashMenuQuery = text.startsWith("/")
-    ? text.slice(1).toLowerCase()
-    : "";
-  const slashMenuGrouped = slashMenuOpen && !slashMenuQuery;
+  const slashMenuGrouped = slashMenuOpen && slashTokenQuery === "";
 
   const slashMenuGroups = useMemo(
     () =>
@@ -364,15 +382,16 @@ export function useSlashMentionInput({
   );
 
   const handleTextChange = useCallback(
-    (val: string) => {
+    (val: string, cursor: number = val.length) => {
       setText(val);
-      if (isSlashNamePrefix(val)) {
-        if (slashMenuEnabled) {
-          setSlashMenuOpen(true);
-          setSlashMenuIndex(0);
-        } else {
-          setSlashMenuOpen(false);
-        }
+      const slashToken = slashMenuEnabled
+        ? getSlashTokenAtCursor(val, cursor)
+        : null;
+      if (slashToken) {
+        setSlashMenuOpen(true);
+        setSlashMenuIndex(0);
+        setSlashTokenStart(slashToken.start);
+        setSlashTokenQuery(slashToken.query.toLowerCase());
         setMentionMenuOpen(false);
       } else {
         setSlashMenuOpen(false);
@@ -526,6 +545,8 @@ export function useSlashMentionInput({
     slashMenuOpen,
     slashMenuIndex,
     setSlashMenuIndex,
+    slashTokenStart,
+    slashTokenQuery,
     mentionMenuOpen,
     mentionMenuIndex,
     setMentionMenuIndex,

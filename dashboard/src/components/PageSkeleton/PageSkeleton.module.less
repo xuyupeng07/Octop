@@ -1,0 +1,26 @@
+/* The fallback fills the route slot exactly: no padding of its own, because
+   the page chrome (ResourceHub / PageShell) paints the real padding. */
+.host {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  animation: pageSkeletonFadeIn 140ms ease-out 80ms both;
+}
+
+@keyframes pageSkeletonFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host {
+    animation: none;
+  }
+}

@@ -1,16 +1,12 @@
 import type { ReactNode } from "react";
-import { Segmented, Typography } from "antd";
+import { Segmented } from "antd";
 import AgentSelector from "../components/AgentSelector";
 import RemoteDisconnectBanner from "../components/RemoteDisconnectBanner";
 import { useAgent } from "../context/AgentContext";
 import { useIsMobile } from "../hooks/useIsMobile";
-import {
-  titleRowEndPadding,
-  DESKTOP_NO_DRAG_CLASS,
-} from "../utils/desktopChrome";
+import { DESKTOP_NO_DRAG_CLASS } from "../utils/desktopChrome";
+import { useEmbeddedInResourceHub } from "./resourceHubContext";
 import styles from "./PageShell.module.less";
-
-const { Title, Text } = Typography;
 
 /** One option for URL-synced path tabs (Workbench / Personalization). */
 export interface PathTabOption {
@@ -26,9 +22,11 @@ export interface PathTabsConfig {
 }
 
 interface PageShellProps {
-  title: string;
+  /** @deprecated Page titles are no longer rendered; kept for call-site compatibility. */
+  title?: string;
+  /** @deprecated Page subtitles are no longer rendered. */
   subtitle?: string;
-  /** Right-aligned action buttons shown alongside the title. */
+  /** Right-aligned action buttons; rendered as a compact row inside the content card. */
   actions?: React.ReactNode;
   /**
    * Path tabs shared by Workbench / Personalization:
@@ -41,6 +39,13 @@ interface PageShellProps {
   showTeams?: boolean;
   /** Omit managed experts from the agent picker (tools / plugins / MBTI). */
   hideManaged?: boolean;
+  /**
+   * Secondary tab bar pinned at the top of the content card, below the page
+   * title (e.g. 我的技能 / 发现技能 inside the skills page).
+   */
+  headerTabs?: ReactNode;
+  /** Content pinned above the tab bar inside the content card (detail header). */
+  header?: ReactNode;
   /** When true, the content area does not scroll; children fill remaining height. */
   fill?: boolean;
   children: React.ReactNode;
@@ -78,34 +83,34 @@ function PathTabsSegmented({
 /**
  * Universal page wrapper for every non-fullscreen, non-Chat page.
  *
- * Visual contract (master spec §5 / sub-project ② spec §6.2):
- *  - Title row: 20px / 600 weight, fixed (does not scroll with content)
- *  - Subtitle: 13px / secondary colour, 4px below title
- *  - Optional agent bar (`agentScoped`): below title, outside content card
- *  - Gap between title row and content: 24px (12px + agent bar when scoped)
+ * Visual contract:
+ *  - No page title / subtitle: the content card starts right under the top
+ *    edge (the app header already names the page context)
+ *  - Optional agent bar (`agentScoped`): above the content card
  *  - Content: colorBgContainer background, 24px padding, 8px radius
  *  - Only the content area scrolls internally
- *  - `actions` slot: right-aligned in the title row
- *  - `pathTabs`: desktop in title row; mobile full-width bar in content
+ *  - `actions`: right-aligned row pinned at the top of the content card
+ *  - `pathTabs`: desktop in the actions row; mobile full-width bar in content
  *
  * Tabbed helpers: `PageShell.FillTabs` (Ant Tabs) and `PageShell.Tabbed`
  * (custom tab bar) pin the tab chrome and scroll only the body on desktop.
  */
 function PageShell({
-  title,
-  subtitle,
   actions,
   pathTabs,
   agentScoped,
   showTeams,
   hideManaged,
   fill,
+  header,
+  headerTabs,
   children,
 }: PageShellProps) {
   const isMobile = useIsMobile();
   const { activeAgent } = useAgent();
+  const embedded = useEmbeddedInResourceHub();
   const outerPad = isMobile ? 12 : 32;
-  const outerPadTop = isMobile ? 12 : 24;
+  const outerPadTop = isMobile ? 12 : 16;
   const contentPad = isMobile ? 12 : 24;
   /** Fill layout, or mobile path-tabs that must stay pinned above the body. */
   const pinBody = Boolean(fill || (isMobile && pathTabs));
@@ -121,7 +126,7 @@ function PageShell({
     ? `calc(${outerPad}px + ${safeBottom})`
     : `${outerPad}px`;
 
-  const titleActions =
+  const contentActions =
     !isMobile && pathTabs ? (
       <>
         <PathTabsSegmented pathTabs={pathTabs} isMobile={false} />
@@ -130,6 +135,65 @@ function PageShell({
     ) : (
       actions
     );
+
+  const headerNode = header ? (
+    <div className={styles.pageHeader}>{header}</div>
+  ) : null;
+
+  const headerTabsNode = headerTabs ? (
+    <div className={styles.headerTabs}>{headerTabs}</div>
+  ) : null;
+
+  const contentCardStyle = {
+    flex: 1,
+    minHeight: 0,
+    minWidth: 0,
+    background: "var(--fn-bg-container, var(--fn-bg-elevated))",
+    borderRadius: 8,
+    padding: contentPad,
+    // Mobile: never create a page-level horizontal scrollbar; wide tables
+    // scroll via antd scroll.x inside their own wrapper.
+    overflowX: pinBody || isMobile ? "hidden" : "auto",
+    overflowY: pinBody ? "hidden" : "auto",
+    display: pinBody ? "flex" : undefined,
+    flexDirection: pinBody ? "column" : undefined,
+  } as const;
+
+  /**
+   * Embedded in `ResourceHub`: the hub owns the section tabs + outer padding,
+   * so only the agent bar (when `agentScoped`) and the content card are painted
+   * here.
+   */
+  if (embedded) {
+    return (
+      <div className={styles.embedded}>
+        {agentScoped && (
+          <div className={styles.agentBar}>
+            <AgentSelector showTeams={showTeams} hideManaged={hideManaged} />
+          </div>
+        )}
+        {isMobile && pathTabs && (
+          <div className={styles.pathTabsMobile}>
+            <PathTabsSegmented pathTabs={pathTabs} isMobile />
+          </div>
+        )}
+        <div className={DESKTOP_NO_DRAG_CLASS} style={contentCardStyle}>
+          {contentActions ? (
+            <div className={styles.pageActions}>{contentActions}</div>
+          ) : null}
+          {headerNode}
+          {headerTabsNode}
+          {agentScoped && activeAgent?.bridge_disconnected ? (
+            <RemoteDisconnectBanner
+              connectionName={activeAgent.bridge_connection_name}
+              inbound={Boolean(activeAgent.bridge_inbound)}
+            />
+          ) : null}
+          {children}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -142,44 +206,6 @@ function PageShell({
         overflow: "hidden",
       }}
     >
-      {/* Title row — fixed, never scrolls */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: 12,
-          flexShrink: 0,
-          marginBottom: agentScoped ? 12 : 24,
-          paddingRight: titleRowEndPadding(outerPad),
-        }}
-      >
-        <div>
-          <Title
-            level={4}
-            style={{
-              margin: 0,
-              lineHeight: "28px",
-              fontSize: 20,
-              fontWeight: 600,
-            }}
-          >
-            {title}
-          </Title>
-          {subtitle && (
-            <Text
-              type="secondary"
-              style={{ fontSize: 13, marginTop: 4, display: "block" }}
-            >
-              {subtitle}
-            </Text>
-          )}
-        </div>
-        {titleActions && (
-          <div style={{ flexShrink: 0, paddingTop: 2 }}>{titleActions}</div>
-        )}
-      </div>
-
       {agentScoped && (
         <div className={styles.agentBar}>
           <AgentSelector showTeams={showTeams} hideManaged={hideManaged} />
@@ -192,28 +218,22 @@ function PageShell({
       <div
         className={DESKTOP_NO_DRAG_CLASS}
         style={{
-          flex: 1,
-          background: "var(--fn-bg-container, var(--fn-bg-elevated))",
-          borderRadius: 8,
-          padding: contentPad,
+          ...contentCardStyle,
           paddingBottom: pinBody
             ? contentPad
             : `calc(${contentPad}px + ${safeBottom})`,
-          // Mobile: never create a page-level horizontal scrollbar; wide
-          // tables scroll via antd scroll.x inside their own wrapper.
-          overflowX: pinBody || isMobile ? "hidden" : "auto",
-          overflowY: pinBody ? "hidden" : "auto",
-          minHeight: 0,
-          minWidth: 0,
-          display: pinBody ? "flex" : undefined,
-          flexDirection: pinBody ? "column" : undefined,
         }}
       >
+        {contentActions ? (
+          <div className={styles.pageActions}>{contentActions}</div>
+        ) : null}
         {isMobile && pathTabs && (
           <div className={styles.pathTabsMobile}>
             <PathTabsSegmented pathTabs={pathTabs} isMobile />
           </div>
         )}
+        {headerNode}
+        {headerTabsNode}
         {agentScoped && activeAgent?.bridge_disconnected ? (
           <RemoteDisconnectBanner
             connectionName={activeAgent.bridge_connection_name}

@@ -280,3 +280,31 @@ async def test_regular_user_can_list_storage_backends(env):
     r = await c.get("/api/storage-backends", headers=auth)
     assert r.status_code == 200
     assert isinstance(r.json(), list)
+
+
+async def test_greeting_round_trip_and_chat_welcome(env):
+    """The opening line is a first-class field and reaches /chat/welcome."""
+    c, _srv, auth = env
+    r = await c.post("/api/agents", headers=auth, json={"name": "greeting-test"})
+    assert r.status_code == 201, r.text
+    agent_id = r.json()["agent_id"]
+
+    patched = await c.patch(
+        f"/api/agents/{agent_id}",
+        headers=auth,
+        json={"greeting": "嗨！我是你的专属伙伴～"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["greeting"] == "嗨！我是你的专属伙伴～"
+
+    welcome = await c.get(f"/api/agents/{agent_id}/chat/welcome", headers=auth)
+    assert welcome.status_code == 200, welcome.text
+    assert welcome.json()["greeting"] == "嗨！我是你的专属伙伴～"
+
+    cleared = await c.patch(
+        f"/api/agents/{agent_id}",
+        headers=auth,
+        json={"greeting": ""},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["greeting"] is None

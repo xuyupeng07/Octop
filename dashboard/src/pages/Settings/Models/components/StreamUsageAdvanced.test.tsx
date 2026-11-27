@@ -20,11 +20,16 @@ describe("StreamUsageAdvanced", () => {
     expect(
       screen.getByRole("button", { name: "models.compatibility" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("models.streamUsage")).not.toBeVisible();
+    const content = screen.getByText("models.streamUsage");
+    const fold = content.closest("[data-open]");
+    expect(fold).toHaveAttribute("data-open", "false");
+    expect(fold).toHaveAttribute("aria-hidden", "true");
 
     await user.click(
       screen.getByRole("button", { name: "models.compatibility" }),
     );
+    expect(fold).toHaveAttribute("data-open", "true");
+    expect(fold).not.toHaveAttribute("aria-hidden");
     expect(screen.getByText("models.streamUsage")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "models.hideCompatibility" }),

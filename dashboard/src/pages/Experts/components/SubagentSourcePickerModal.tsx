@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Drawer, Empty, Input, List, Spin } from "antd";
+import { Button, Drawer, Empty, List, Spin } from "antd";
+import SearchField from "../../../components/SearchField";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -105,10 +106,10 @@ export default function SubagentSourcePickerModal({
       onClose={onClose}
       destroyOnHidden
     >
-      <Input
-        allowClear
+      <SearchField
+        clearable
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={setQuery}
         placeholder={t("subagents.searchPlaceholder")}
         style={{ marginBottom: 16 }}
       />

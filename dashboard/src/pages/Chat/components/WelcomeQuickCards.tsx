@@ -13,6 +13,10 @@ interface WelcomeQuickCardsProps {
   onToggle: () => void;
   onPromptClick: (text: string) => void;
   sectionTitleRef: React.Ref<HTMLSpanElement>;
+  /** Collapsed grid size to keep the welcome layout stable across experts. */
+  fillSlots?: number;
+  /** Loading state: reserves the block instead of collapsing it. */
+  loading?: boolean;
 }
 
 export default function WelcomeQuickCards({
@@ -22,10 +26,17 @@ export default function WelcomeQuickCards({
   onToggle,
   onPromptClick,
   sectionTitleRef,
+  fillSlots = 0,
+  loading = false,
 }: WelcomeQuickCardsProps) {
   const { t } = useTranslation();
 
-  if (cards.length === 0) return null;
+  // Reserve the block while the expert's prompts load, so the welcome screen
+  // above it never collapses and re-expands on expert switch.
+  if (cards.length === 0 && !loading) return null;
+  // Invisible fillers keep the grid at the default row count, so switching to
+  // an expert with fewer prompts does not move the greeting above it.
+  const fillers = expanded ? 0 : Math.max(0, fillSlots - cards.length);
 
   return (
     <div className={styles.quickSection}>
@@ -39,7 +50,9 @@ export default function WelcomeQuickCards({
             : "";
           return (
             <button
-              key={`${card.expertName ?? ""}-${card.title}-${i}`}
+              // Index key: switching experts reuses the card nodes so the
+              // entrance animation does not replay on every switch.
+              key={i}
               type="button"
               className={styles.quickCard}
               style={{ animationDelay: `${i * 40}ms` }}
@@ -76,31 +89,48 @@ export default function WelcomeQuickCards({
             </button>
           );
         })}
-      </div>
-      {showToggle && (
-        <button
-          type="button"
-          aria-label={
-            expanded ? t("chatWelcome.showLess") : t("chatWelcome.showMore")
-          }
-          className={cx(
-            styles.quickMoreButton,
-            expanded && styles.quickMoreButtonExpanded,
-          )}
-          onClick={onToggle}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        {Array.from({ length: fillers }, (_, i) => (
+          <div
+            key={`filler-${i}`}
+            aria-hidden
+            className={cx(styles.quickCard, styles.quickCardFiller)}
           >
-            <polyline points="6 9 12 15 18 9" />
-          </svg>
-        </button>
-      )}
+            <div className={styles.quickCardIcon} />
+            <div className={styles.quickCardBody}>
+              <span className={styles.quickCardTitle}>probe</span>
+              <span className={styles.quickCardDesc}>probe</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      {/* The toggle keeps its slot whether or not this expert has extra rows,
+          so the greeting above never shifts on expert switch. */}
+      <div className={styles.quickToggleSlot} data-testid="quick-toggle-slot">
+        {showToggle ? (
+          <button
+            type="button"
+            aria-label={
+              expanded ? t("chatWelcome.showLess") : t("chatWelcome.showMore")
+            }
+            className={cx(
+              styles.quickMoreButton,
+              expanded && styles.quickMoreButtonExpanded,
+            )}
+            onClick={onToggle}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
